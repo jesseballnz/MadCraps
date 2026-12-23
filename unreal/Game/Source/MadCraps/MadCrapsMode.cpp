@@ -4,6 +4,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Pit.h"
+#include "Felt.h"
 #include "Interiors.h"
 #include "Engine/Canvas.h"
 #include "Kismet/GameplayStatics.h"
@@ -31,8 +32,8 @@ void AMadCrapsMode::StartPlay()
     if (Session) Session->TableActor = Table;
     for(int i=0;i<4;i++) Guests.Add(World->SpawnActor<ACrapsTableManager>());
     Super::StartPlay();
-    BetGuests();
     Pit::Build(Table);
+    BetGuests();
     Pit::Room(Table,0);
     auto* View = World->SpawnActor<ACameraActor>(FVector(0,-108,225), FRotator(-64.36,90,0));
     TableCamera=View;
@@ -50,6 +51,7 @@ static const TCHAR* const Seats[]={TEXT("YOU"),TEXT("Cal / Line"),TEXT("Jo / 6 +
 void AMadCrapsMode::BetGuests()
 {
     for(int i=0;i<Guests.Num();++i) if(Guests[i]) Minds[i].Decide(*Guests[i],i,Shooter==i+1);
+    if(Session) Pit::GuestStacks(Session->TableActor,Guests,Session->CurrentPoint);
 }
 void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
 {
@@ -201,6 +203,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::H)) CleanView=!CleanView;
     }
     if(!Wide) CleanView=false;
+    if(Wide!=InkVisible){ Pit::ShowInk(S.TableActor,Wide); InkVisible=Wide; }
     if(Mode->TableCamera){
         const bool Look=Wide && !Page;
         auto* Cam=Mode->TableCamera.Get();
@@ -212,7 +215,9 @@ void AMadCrapsHUD::Tick(float Dt)
         Cam->SetActorLocationAndRotation(FMath::Lerp(Cam->GetActorLocation(),Goal,double(Alpha)),
             FQuat::Slerp(Cam->GetActorQuat(),Aim.Quaternion(),Alpha));
         auto* Optics=Cam->GetCameraComponent();
-        Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Look?float(Lens.Fov):66.f,Alpha));
+        int32 VX=0,VY=0; PC->GetViewportSize(VX,VY);
+        const float TableFov=float(Felt::Lens(VY>0?double(VX)/VY:16./9.));
+        Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Look?float(Lens.Fov):TableFov,Alpha));
     }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
@@ -332,21 +337,24 @@ void AMadCrapsHUD::DrawHUD()
         }
         return;
     }
+    FVector Origin,Direction;
+    const bool Ray=MX>=0 && MY>=114*K && MY<H-91*K && PC->DeprojectScreenPositionToWorld(MX,MY,Origin,Direction);
     const int Numbers[]={4,5,6,8,9,10};
     for(int i=0;!Wide && i<Pit::Layout().Num();i++){
         const auto& L=Pit::Layout()[i];
         const auto Pos=Project({L.X,L.Y,0});
-        const auto TL=Project({L.X-L.W*.5,L.Y+L.H*.5,0});
-        const auto BR=Project({L.X+L.W*.5,L.Y-L.H*.5,0});
-        const float Span=BR.Y-TL.Y;
-        if(MY>=TL.Y && MY<BR.Y && Span>0 && FMath::Abs(MX-Pos.X)<FMath::Lerp(Pos.X-TL.X,BR.X-Pos.X,(MY-TL.Y)/Span)) Hover=i;
+        const auto FarEdge=Project({L.X,L.Y+L.H*.5,0});
+        const auto NearEdge=Project({L.X,L.Y-L.H*.5,0});
+        const float Span=FMath::Abs(NearEdge.Y-FarEdge.Y);
+        const float Half=FMath::Abs(Project({L.X+L.W*.5,L.Y,0}).X-Pos.X);
+        if(Ray && Felt::Hits(Origin,Direction,L)) Hover=i;
         const bool Point=i>=3&&i<9&&S.CurrentPoint==Numbers[i-3];
         const bool Hot=Hover==i && Elapsed<0;
-        if(Hot || Point) DrawRect(FLinearColor(1,.68,.1,Point?.26f:.13f),TL.X,TL.Y,BR.X-TL.X,Span);
+        if(Hot || Point) DrawRect(FLinearColor(1,.68,.1,Point?.26f:.13f),Pos.X-Half,FarEdge.Y,Half*2,Span);
         Label(L.Name,Pos.X,Pos.Y-Span*.14f,i>=3&&i<9?1.85f:1.35f,Point||Hot||i==0?Gold:Cream);
         Label(Point?TEXT("ON"):L.Pay,Pos.X,Pos.Y+Span*.23f,.96f,Point?Gold:Cream);
         float Amt=0; for(const auto& Bet:S.ActiveBets) if(Bet.Zone==L.Zone) Amt+=Bet.Amount;
-        if(Amt>0) Label(FString::Printf(TEXT("$%.0f"),Amt),BR.X-21*K,Pos.Y,1.12f,Mint);
+        if(Amt>0) Label(FString::Printf(TEXT("$%.0f"),Amt),Pos.X+Half-21*K,Pos.Y,1.12f,Mint);
     }
     DrawRect(Night,0,0,W,74*K); DrawRect(Gold,0,73*K,W,K);
     Label(TEXT("MAD  CRAPS"),W*.095,23*K,1.65f,Gold);
@@ -400,6 +408,7 @@ void AMadCrapsHUD::DrawHUD()
         const float X=(i<2?.065f:.935f)*W,Y=H*(i%2?.61f:.37f);
         if(Page==0 || Elapsed>=0){
             DrawRect(Night,X-81*K,Y-36*K,162*K,72*K);
+            DrawRect(Pit::SeatColor(i),X-81*K,Y-36*K,4*K,72*K);
             Label(Seats[i+1],X,Y-21*K,1.05f,Mode->Shooter==i+1?Gold:Cream);
             Label(FString::Printf(TEXT("$%.0f  /  $%.0f bet"),Guest->PlayerBalance,Guest->GetTotalWagered()),X,Y,.94f,Cream);
             Label(FString::Printf(TEXT("Last   %+.2f"),Mode->Minds[i].Net),X,Y+20*K,.9f,Mint);

@@ -1,4 +1,5 @@
 #include "Pit.h"
+#include "Components/TextRenderComponent.h"
 #include "Interiors.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CrapsTableActor.h"
@@ -18,16 +19,16 @@ const TArray<Spot>& Layout()
         {Z::PassLine,0,-51,208,16,TEXT("PASS LINE"),TEXT("Even money   /   P")},
         {Z::DontPass,0,-34,208,14,TEXT("DON'T PASS"),TEXT("Bar 12   /   D")},
         {Z::Field,0,-15,208,20,TEXT("FIELD    2   3   4   9   10   11   12"),TEXT("2 pays double    /    12 pays triple    /    F")},
-        {Z::Place4,-85,42,32,26,TEXT("4"),TEXT("9 : 5")},
-        {Z::Place5,-51,42,32,26,TEXT("5"),TEXT("7 : 5")},
-        {Z::Place6,-17,42,32,26,TEXT("SIX"),TEXT("7 : 6")},
-        {Z::Place8,17,42,32,26,TEXT("8"),TEXT("7 : 6")},
-        {Z::Place9,51,42,32,26,TEXT("NINE"),TEXT("7 : 5")},
-        {Z::Place10,85,42,32,26,TEXT("10"),TEXT("9 : 5")},
-        {Z::HardWay4,-87,12,32,24,TEXT("2 + 2"),TEXT("7 : 1")},
-        {Z::HardWay6,-53,12,32,24,TEXT("3 + 3"),TEXT("9 : 1")},
-        {Z::HardWay8,53,12,32,24,TEXT("4 + 4"),TEXT("9 : 1")},
-        {Z::HardWay10,87,12,32,24,TEXT("5 + 5"),TEXT("7 : 1")}
+        {Z::Place4,85,42,32,26,TEXT("4"),TEXT("9 : 5")},
+        {Z::Place5,51,42,32,26,TEXT("5"),TEXT("7 : 5")},
+        {Z::Place6,17,42,32,26,TEXT("SIX"),TEXT("7 : 6")},
+        {Z::Place8,-17,42,32,26,TEXT("8"),TEXT("7 : 6")},
+        {Z::Place9,-51,42,32,26,TEXT("NINE"),TEXT("7 : 5")},
+        {Z::Place10,-85,42,32,26,TEXT("10"),TEXT("9 : 5")},
+        {Z::HardWay4,87,12,32,24,TEXT("2 + 2"),TEXT("7 : 1")},
+        {Z::HardWay6,53,12,32,24,TEXT("3 + 3"),TEXT("9 : 1")},
+        {Z::HardWay8,-53,12,32,24,TEXT("4 + 4"),TEXT("9 : 1")},
+        {Z::HardWay10,-87,12,32,24,TEXT("5 + 5"),TEXT("7 : 1")}
     };
     return Grid;
 }
@@ -61,6 +62,58 @@ static void Die(ADiceActor* D)
         }
     }
 }
+static UTextRenderComponent* Stamp(ACrapsTableActor* T,FVector Location,const TCHAR* Text,float Height,FColor Color)
+{
+    auto* Label=NewObject<UTextRenderComponent>(T);
+    Label->SetupAttachment(T->GetRootComponent());
+    Label->SetRelativeLocation(Location);
+    Label->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator());
+    Label->SetHorizontalAlignment(EHTA_Center); Label->SetVerticalAlignment(EVRTA_TextCenter);
+    Label->SetTextRenderColor(Color); Label->SetWorldSize(Height); Label->SetText(FText::FromString(Text));
+    Label->SetCollisionEnabled(ECollisionEnabled::NoCollision); Label->SetCastShadow(false);
+    Label->RegisterComponent(); return Label;
+}
+void ShowInk(ACrapsTableActor* T,bool Visible)
+{
+    if(!T) return;
+    TArray<UTextRenderComponent*> Labels; T->GetComponents(Labels);
+    for(auto* L:Labels) if(L->ComponentHasTag(TEXT("RailInk"))) L->SetVisibility(Visible);
+}
+FLinearColor SeatColor(int Seat)
+{
+    static const FLinearColor Colors[]={{.04,.74,.97},{.98,.49,.06},{.67,.24,.91},{.14,.82,.43}};
+    return Colors[FMath::Clamp(Seat,0,3)];
+}
+void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>>& Guests,int Point)
+{
+    if(!T) return;
+    TArray<USceneComponent*> Old; T->GetComponents(Old);
+    for(auto* C:Old) if(C->ComponentHasTag(TEXT("SeatBet"))) C->DestroyComponent();
+    auto Disk=[&](FVector Where,double Width,double Height,FLinearColor Tint){
+        auto* M=Part(T,Where,FVector(Width,Width,Height),Tint,true);
+        M->ComponentTags.Add(TEXT("SeatBet"));
+    };
+    const int Values[]={4,5,6,8,9,10};
+    FVector Puck(100,60,1.1);
+    for(int i=0;i<6;i++) if(Point==Values[i]) Puck.X=Layout()[i+3].X;
+    Disk(Puck,9,1.8,Point?FLinearColor::White:FLinearColor(.013,.012,.017));
+    auto* Face=Stamp(T,Puck+FVector(0,0,.94),Point?TEXT("ON"):TEXT("OFF"),3.3f,Point?FColor::Black:FColor::White);
+    Face->ComponentTags.Add(TEXT("SeatBet"));
+    for(int Seat=0;Seat<Guests.Num();Seat++){
+        if(!Guests[Seat]) continue;
+        for(const auto& Slot:Layout()){
+            float Risk=0;
+            for(const auto& B:Guests[Seat]->ActiveBets) if(B.Zone==Slot.Zone) Risk+=B.Amount;
+            if(Risk<=0) continue;
+            const bool Long=Slot.W>100;
+            const double X=Slot.X+(Long?Slot.W*.5-6-Seat*6.8:10.5-Seat*5.2);
+            const double Y=Slot.Y+(Long?0:Slot.H*.5-3.2);
+            const int Count=FMath::Clamp(FMath::CeilToInt(Risk/10.f),1,4);
+            for(int n=0;n<Count;n++) Disk({X,Y,.52+n*.82},4.6,.78,SeatColor(Seat));
+            Disk({X,Y,.14+Count*.82},2.9,.08,FLinearColor(.96,.86,.62));
+        }
+    }
+}
 void Build(ACrapsTableActor* T)
 {
     if(!T) return;
@@ -76,6 +129,8 @@ void Build(ACrapsTableActor* T)
     }
     for(const auto& S:Layout()){
         const FLinearColor Ink=S.Zone==Z::PassLine?Gold:FLinearColor(.53,.59,.38);
+        auto* InkText=Stamp(T,{S.X,S.Y,.12},S.Name,S.W>100?6.f:7.f,FColor(253,225,163));
+        InkText->ComponentTags.Add(TEXT("RailInk")); InkText->SetVisibility(false);
         for(int Side:{-1,1}){
             Part(T,{S.X,S.Y+Side*S.H*.5,.035},{S.W,.26,.05},Ink);
             Part(T,{S.X+Side*S.W*.5,S.Y,.035},{.26,S.H,.05},Ink);
@@ -95,7 +150,7 @@ void Stack(ACrapsTableManager& S)
         const auto Color=Amount>=100?FLinearColor(.025,.021,.05):Amount>=25?FLinearColor(.02,.24,.83):FLinearColor(.84,.025,.038);
         const int Count=FMath::Clamp(FMath::CeilToInt(Amount/10.f),1,6);
         for(int n=0;n<Count;n++){
-            const FVector P(Slot.X+Slot.W*.5-5,Slot.Y,.55+n*1.1);
+            const FVector P(Slot.X-Slot.W*.5+5,Slot.Y,.55+n*1.1);
             auto* Chip=Part(T,P,{8,8,1},Color,true); Chip->ComponentTags.Add(TEXT("LiveChip"));
             auto* Ring=Part(T,P+FVector(0,0,.51),{5,5,.06},FLinearColor(.94,.78,.46),true); Ring->ComponentTags.Add(TEXT("LiveChip"));
         }
