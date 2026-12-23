@@ -54,7 +54,10 @@ void ACrapsTableManager::SetBalance(float NewBalance)
 
 bool ACrapsTableManager::PlaceBet(ECrapsBetZone Zone, float Amount, int32 TargetNumber)
 {
-    if (Amount < MinBet || Amount > MaxBet)
+    if (CurrentPoint && (Zone == ECrapsBetZone::PassLine || Zone == ECrapsBetZone::DontPass)) return false;
+    float ZoneTotal = Amount;
+    for (const auto& Existing : ActiveBets) if (Existing.Zone == Zone) ZoneTotal += Existing.Amount;
+    if (!FMath::IsFinite(Amount) || Amount < MinBet || ZoneTotal > MaxBet)
     {
         UE_LOG(LogTemp, Warning,
             TEXT("ACrapsTableManager: Bet amount %.2f is outside [%.2f, %.2f]"),
@@ -106,6 +109,8 @@ bool ACrapsTableManager::RemoveBet(ECrapsBetZone Zone)
             if (TableActor)
             {
                 TableActor->RemoveBet(Zone);
+                for (const auto& Remaining : ActiveBets)
+                    if (Remaining.Zone == Zone) TableActor->PlaceBet(Zone, Remaining.Amount);
             }
 
             OnBetRemoved.Broadcast(Zone, Amount);
@@ -166,12 +171,17 @@ FCrapsRollResolution ACrapsTableManager::SubmitRoll(int32 DieA, int32 DieB)
     // Pay out winners
     PlayerBalance += LastResolution.TotalPayout;
 
-    // Remove resolved losing bets from active list
-    for (const FCrapsBet& LostBet : LastResolution.LosingBets)
+    // Returns include the stake. Collect both winning and losing wagers once.
+    const auto Settled = [&](const FCrapsBet& B) {
+        const auto Same = [&](const FCrapsBet& Other) { return Other.Zone == B.Zone; };
+        return LastResolution.WinningBets.ContainsByPredicate(Same) ||
+               LastResolution.LosingBets.ContainsByPredicate(Same);
+    };
+    ActiveBets.RemoveAll(Settled);
+    if (TableActor)
     {
-        ActiveBets.RemoveAll([&LostBet](const FCrapsBet& B) {
-            return B.Zone == LostBet.Zone;
-        });
+        for (const auto& B : LastResolution.WinningBets) TableActor->RemoveBet(B.Zone);
+        for (const auto& B : LastResolution.LosingBets) TableActor->RemoveBet(B.Zone);
     }
 
     // Update manager point state
@@ -329,7 +339,7 @@ float ACrapsTableManager::CalculatePayout(const FCrapsBet& Bet, int32 Total, int
             if (Total == 3 || Total == 4 || Total == 9 || Total == 10 || Total == 11)
                 return Bet.Amount * 2.f;                  // 1:1
             if (Total == 2)  return Bet.Amount * 3.f;     // 2:1 (some tables pay 3:1)
-            if (Total == 12) return Bet.Amount * 3.f;     // 2:1 (some tables pay 3:1)
+            if (Total == 12) return Bet.Amount * 4.f;     // 3:1 plus stake
             return -Bet.Amount;                           // 5,6,7,8 lose
         }
 
@@ -361,22 +371,22 @@ float ACrapsTableManager::CalculatePayout(const FCrapsBet& Bet, int32 Total, int
 
     // ---- Hardways ----
     case ECrapsBetZone::HardWay4:
-        if (Total == 4 && Bet.TargetNumber == 4) // hard: both dice show 2
+        if (Total == 4 && LastDieA == LastDieB) // hard: both dice show 2
             return Bet.Amount * 8.f; // 7:1
         if (Total == 7 || (Total == 4)) return -Bet.Amount; // seven out or easy way
         return 0.f;
     case ECrapsBetZone::HardWay6:
-        if (Total == 6 && Bet.TargetNumber == 6)
+        if (Total == 6 && LastDieA == LastDieB)
             return Bet.Amount * 10.f; // 9:1
         if (Total == 7 || Total == 6) return -Bet.Amount;
         return 0.f;
     case ECrapsBetZone::HardWay8:
-        if (Total == 8 && Bet.TargetNumber == 8)
+        if (Total == 8 && LastDieA == LastDieB)
             return Bet.Amount * 10.f; // 9:1
         if (Total == 7 || Total == 8) return -Bet.Amount;
         return 0.f;
     case ECrapsBetZone::HardWay10:
-        if (Total == 10 && Bet.TargetNumber == 10)
+        if (Total == 10 && LastDieA == LastDieB)
             return Bet.Amount * 8.f; // 7:1
         if (Total == 7 || Total == 10) return -Bet.Amount;
         return 0.f;
@@ -393,8 +403,8 @@ float ACrapsTableManager::CalculatePayout(const FCrapsBet& Bet, int32 Total, int
 
     // ---- Horn (2, 3, 11, 12 — 1/4 each unit) ----
     case ECrapsBetZone::Horn:
-        if (Total == 2 || Total == 12) return Bet.Amount * 27.f / 4.f; // approx
-        if (Total == 3 || Total == 11) return Bet.Amount * 15.f / 4.f;
+        if (Total == 2 || Total == 12) return Bet.Amount * 31.f / 4.f; // 30:1 plus the winning quarter
+        if (Total == 3 || Total == 11) return Bet.Amount * 16.f / 4.f;
         return -Bet.Amount;
 
     // ---- Big 6 / Big 8 ----

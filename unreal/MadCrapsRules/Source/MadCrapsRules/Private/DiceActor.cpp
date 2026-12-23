@@ -9,10 +9,10 @@
 const FRotator ADiceActor::FaceRotations[6] =
 {
     FRotator(  0.f,   0.f, 0.f),   // Face 1 up
-    FRotator(  0.f,  90.f, 0.f),   // Face 2 up
+    FRotator(  0.f,   0.f, 90.f),  // Face 2 up
     FRotator(-90.f,   0.f, 0.f),   // Face 3 up
     FRotator( 90.f,   0.f, 0.f),   // Face 4 up
-    FRotator(  0.f, -90.f, 0.f),   // Face 5 up
+    FRotator(  0.f,   0.f,-90.f),  // Face 5 up
     FRotator(180.f,   0.f, 0.f),   // Face 6 up
 };
 

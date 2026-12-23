@@ -53,7 +53,16 @@ RulesEngine::RulesEngine() {
 }
 
 void RulesEngine::setTableConfig(const TableConfig& cfg) {
-    cfg_ = cfg;
+    // Partial table configs override individual rates, not entire payout tables.
+    TableConfig merged = cfg;
+    const auto& defaults = RulesEngine().cfg_;
+    merged.odds_payout.insert(defaults.odds_payout.begin(), defaults.odds_payout.end());
+    merged.place_payout.insert(defaults.place_payout.begin(), defaults.place_payout.end());
+    merged.buy_payout.insert(defaults.buy_payout.begin(), defaults.buy_payout.end());
+    merged.lay_payout.insert(defaults.lay_payout.begin(), defaults.lay_payout.end());
+    merged.hardway_payout.insert(defaults.hardway_payout.begin(), defaults.hardway_payout.end());
+    merged.prop_payouts.insert(defaults.prop_payouts.begin(), defaults.prop_payouts.end());
+    cfg_ = merged;
 }
 
 void RulesEngine::seed(uint64_t s) {
