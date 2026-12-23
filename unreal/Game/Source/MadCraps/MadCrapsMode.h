@@ -4,6 +4,7 @@
 #include "GameFramework/HUD.h"
 #include "CrapsTableTypes.h"
 #include "Players.h"
+#include "ThrowPath.h"
 #include "MadCrapsMode.generated.h"
 
 UCLASS()
@@ -31,13 +32,17 @@ public:
     TArray<FString> LastTicket[5];
     void RecordTicket(int32 Seat,const ACrapsTableManager& Table,const TArray<FCrapsBet>& Prior,int32 PreviousPoint);
     int32 DealerIndex=0,Venue=0;
-    bool Wide=false, CleanView=false, InkVisible=false;
-    int32 RoomAngle=0;
+    bool Wide=true, CleanView=false;
+    Toss::Pair Paths;
+    float FilmClock=0, Rail=0, Tilt=0, Zoom=0, Landing=0;
+    int32 CaptureStep=0;
+    bool Preview=false, HasInput=false;
+
     float NextThrow=9.f;
     bool Paused=false;
     TWeakObjectPtr<class UAudioComponent> Speaking;
     float Elapsed=-1.f, RoomTimer=0.f, Chip=10.f, LastNet=0.f;
-    int32 Page=0, TabHover=-1, CardHover=-1;
+    TMap<ECrapsBetZone,int32> PreferredSpots;
     int32 A=1, B=1, Hover=-1;
     bool Muted=false, Greeted=false;
     FString Call=TEXT("Coming out  /  Click PASS LINE to start");

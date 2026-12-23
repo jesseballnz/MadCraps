@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "ThrowPath.h"
 #include "CrapsTableTypes.h"
 class ACrapsTableActor;
 class ACrapsTableManager;
@@ -9,9 +10,10 @@ struct Spot { ECrapsBetZone Zone; float X,Y,W,H; const TCHAR* Name; const TCHAR*
 const TArray<Spot>& Layout();
 void Room(ACrapsTableActor* Table,int Index);
 void Build(ACrapsTableActor* Table);
-void Stack(ACrapsTableManager& S);
+void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred);
 FLinearColor SeatColor(int Seat);
 void GuestStacks(ACrapsTableActor* Table,const TArray<TObjectPtr<ACrapsTableManager>>& Guests,int Point);
-void ShowInk(ACrapsTableActor* Table,bool Visible);
-void Throw(ACrapsTableActor* T,float Time,int A,int B);
+
+void PlanThrow(ACrapsTableActor* T,Toss::Pair& Paths);
+void Throw(ACrapsTableActor* T,const Toss::Pair& Paths,float Time,int A,int B);
 }

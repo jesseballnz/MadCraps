@@ -25,7 +25,7 @@ template<class Sink> void Furnish(int Room,Sink Emit){
     // Offset banks leave the central sightline open. Two satellite pits
     // overlap the slot aisle in perspective, not in physical space.
     for(int S:{-1,1}){
-        const int X=S*246;
+        const int X=S*315;
         Put(Drum,Walnut,X,101,-56,124,91,68);
         Put(Drum,Brass,X,101,-20,160,110,7);
         Put(Drum,Ink,X,101,-13,164,114,10);
