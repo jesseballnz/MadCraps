@@ -61,6 +61,112 @@ void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
     FTimerHandle Stop;
     GetWorldTimerManager().SetTimer(Stop,FTimerDelegate::CreateWeakLambda(Audio,[Audio](){Audio->Stop();}),Wave->Duration+.05f,false);
 }
+namespace PitBook
+{
+using Z=ECrapsBetZone;
+struct Card { Z Zone; const TCHAR* Title; const TCHAR* Rule; };
+static const TCHAR* const Tabs[]={TEXT("FELT"),TEXT("BUY / LAY"),TEXT("COME / ODDS"),TEXT("PROPS"),TEXT("HOPS"),TEXT("BONUS")};
+static const TArray<TArray<Card>>& Menu(){
+    static const TArray<TArray<Card>> Pages={
+        {
+        },
+        {
+            {Z::Buy4,TEXT("Buy 4"),TEXT("2:1 less 5% stake")},
+            {Z::Buy5,TEXT("Buy 5"),TEXT("3:2 less 5% stake")},
+            {Z::Buy6,TEXT("Buy 6"),TEXT("6:5 less 5% stake")},
+            {Z::Buy8,TEXT("Buy 8"),TEXT("6:5 less 5% stake")},
+            {Z::Buy9,TEXT("Buy 9"),TEXT("3:2 less 5% stake")},
+            {Z::Buy10,TEXT("Buy 10"),TEXT("2:1 less 5% stake")},
+            {Z::Lay4,TEXT("Lay 4"),TEXT("1:2 less 5% win")},
+            {Z::Lay5,TEXT("Lay 5"),TEXT("2:3 less 5% win")},
+            {Z::Lay6,TEXT("Lay 6"),TEXT("5:6 less 5% win")},
+            {Z::Lay8,TEXT("Lay 8"),TEXT("5:6 less 5% win")},
+            {Z::Lay9,TEXT("Lay 9"),TEXT("2:3 less 5% win")},
+            {Z::Lay10,TEXT("Lay 10"),TEXT("1:2 less 5% win")},
+        },
+        {
+            {Z::Come,TEXT("Come"),TEXT("Point on  /  even")},
+            {Z::DontCome,TEXT("Don't Come"),TEXT("Bar 12  /  even")},
+            {Z::PassLineOdds,TEXT("Pass odds"),TEXT("3x / 4x / 5x")},
+            {Z::DontPassOdds,TEXT("Don't odds"),TEXT("Lay up to 6x")},
+            {Z::ComeOn4,TEXT("Come 4"),TEXT("Travels here")},
+            {Z::ComeOn5,TEXT("Come 5"),TEXT("Travels here")},
+            {Z::ComeOn6,TEXT("Come 6"),TEXT("Travels here")},
+            {Z::ComeOn8,TEXT("Come 8"),TEXT("Travels here")},
+            {Z::ComeOn9,TEXT("Come 9"),TEXT("Travels here")},
+            {Z::ComeOn10,TEXT("Come 10"),TEXT("Travels here")},
+            {Z::DontComeOn4,TEXT("Don't 4"),TEXT("Travels here")},
+            {Z::DontComeOn5,TEXT("Don't 5"),TEXT("Travels here")},
+            {Z::DontComeOn6,TEXT("Don't 6"),TEXT("Travels here")},
+            {Z::DontComeOn8,TEXT("Don't 8"),TEXT("Travels here")},
+            {Z::DontComeOn9,TEXT("Don't 9"),TEXT("Travels here")},
+            {Z::DontComeOn10,TEXT("Don't 10"),TEXT("Travels here")},
+            {Z::ComeOdds4,TEXT("Odds 4"),TEXT("2:1  /  off on come-out")},
+            {Z::ComeOdds5,TEXT("Odds 5"),TEXT("3:2  /  off on come-out")},
+            {Z::ComeOdds6,TEXT("Odds 6"),TEXT("6:5  /  off on come-out")},
+            {Z::ComeOdds8,TEXT("Odds 8"),TEXT("6:5  /  off on come-out")},
+            {Z::ComeOdds9,TEXT("Odds 9"),TEXT("3:2  /  off on come-out")},
+            {Z::ComeOdds10,TEXT("Odds 10"),TEXT("2:1  /  off on come-out")},
+            {Z::DontComeOdds4,TEXT("Lay odds 4"),TEXT("1:2  /  6x max")},
+            {Z::DontComeOdds5,TEXT("Lay odds 5"),TEXT("2:3  /  6x max")},
+            {Z::DontComeOdds6,TEXT("Lay odds 6"),TEXT("5:6  /  6x max")},
+            {Z::DontComeOdds8,TEXT("Lay odds 8"),TEXT("5:6  /  6x max")},
+            {Z::DontComeOdds9,TEXT("Lay odds 9"),TEXT("2:3  /  6x max")},
+            {Z::DontComeOdds10,TEXT("Lay odds 10"),TEXT("1:2  /  6x max")},
+        },
+        {
+            {Z::Any7,TEXT("Any seven"),TEXT("4:1")},
+            {Z::AnyCraps,TEXT("Any craps"),TEXT("2, 3, 12   /   7:1")},
+            {Z::Aces,TEXT("Aces  /  2"),TEXT("30:1")},
+            {Z::AceDeuce,TEXT("Ace-deuce  /  3"),TEXT("15:1")},
+            {Z::Yo,TEXT("Yo  /  11"),TEXT("15:1")},
+            {Z::Boxcars,TEXT("Boxcars  /  12"),TEXT("30:1")},
+            {Z::CE,TEXT("C & E"),TEXT("Half craps, half yo")},
+            {Z::Horn,TEXT("Horn"),TEXT("2, 3, 11, 12")},
+            {Z::Horn2,TEXT("Horn high 2"),TEXT("Double high share")},
+            {Z::Horn3,TEXT("Horn high 3"),TEXT("Double high share")},
+            {Z::Horn11,TEXT("Horn high 11"),TEXT("Double high share")},
+            {Z::Horn12,TEXT("Horn high 12"),TEXT("Double high share")},
+            {Z::World,TEXT("World / Whirl"),TEXT("Horn + any seven")},
+            {Z::ThreeWaySeven,TEXT("Three-way 7"),TEXT("Hop all sevens")},
+            {Z::Buffalo,TEXT("Buffalo 7"),TEXT("Hard hops + 7")},
+            {Z::BuffaloYo,TEXT("Buffalo yo"),TEXT("Hard hops + 11")},
+            {Z::Big6,TEXT("Big 6"),TEXT("Before 7  /  even")},
+            {Z::Big8,TEXT("Big 8"),TEXT("Before 7  /  even")},
+        },
+        {
+            {Z::Hop11,TEXT("1  +  1"),TEXT("30:1")},
+            {Z::Hop12,TEXT("1  +  2"),TEXT("Either order  /  15:1")},
+            {Z::Hop13,TEXT("1  +  3"),TEXT("Either order  /  15:1")},
+            {Z::Hop14,TEXT("1  +  4"),TEXT("Either order  /  15:1")},
+            {Z::Hop15,TEXT("1  +  5"),TEXT("Either order  /  15:1")},
+            {Z::Hop16,TEXT("1  +  6"),TEXT("Either order  /  15:1")},
+            {Z::Hop22,TEXT("2  +  2"),TEXT("30:1")},
+            {Z::Hop23,TEXT("2  +  3"),TEXT("Either order  /  15:1")},
+            {Z::Hop24,TEXT("2  +  4"),TEXT("Either order  /  15:1")},
+            {Z::Hop25,TEXT("2  +  5"),TEXT("Either order  /  15:1")},
+            {Z::Hop26,TEXT("2  +  6"),TEXT("Either order  /  15:1")},
+            {Z::Hop33,TEXT("3  +  3"),TEXT("30:1")},
+            {Z::Hop34,TEXT("3  +  4"),TEXT("Either order  /  15:1")},
+            {Z::Hop35,TEXT("3  +  5"),TEXT("Either order  /  15:1")},
+            {Z::Hop36,TEXT("3  +  6"),TEXT("Either order  /  15:1")},
+            {Z::Hop44,TEXT("4  +  4"),TEXT("30:1")},
+            {Z::Hop45,TEXT("4  +  5"),TEXT("Either order  /  15:1")},
+            {Z::Hop46,TEXT("4  +  6"),TEXT("Either order  /  15:1")},
+            {Z::Hop55,TEXT("5  +  5"),TEXT("30:1")},
+            {Z::Hop56,TEXT("5  +  6"),TEXT("Either order  /  15:1")},
+            {Z::Hop66,TEXT("6  +  6"),TEXT("30:1")},
+        },
+        {
+            {Z::Small,TEXT("All Small"),TEXT("2 through 6  /  30:1")},
+            {Z::Tall,TEXT("All Tall"),TEXT("8 through 12  /  30:1")},
+            {Z::AllNumbers,TEXT("Make them all"),TEXT("All ten  /  150:1")},
+            {Z::Fire,TEXT("Fire"),TEXT("4 / 5 / 6 points")},
+        },
+    };
+    return Pages;
+}
+}
 void AMadCrapsHUD::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -111,9 +217,27 @@ void AMadCrapsHUD::Tick(float Dt)
         S.InitSession(); History.Reset(); LastNet=0; Call=TEXT("Fresh rack   /   Coming out");
     }
     if(Press(EKeys::SpaceBar)) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
-    int Slot=Press(EKeys::P)?0:Press(EKeys::D)?1:Press(EKeys::F)?2:-1;
+    if(Press(EKeys::Tab)){ Page=(Page+1)%6; CardHover=-1; return; }
+    const bool Left=Press(EKeys::LeftMouseButton);
     const bool Take=Press(EKeys::RightMouseButton);
-    if(Press(EKeys::LeftMouseButton)||Take) Slot=Hover;
+    if(Left && TabHover>=0){ Page=TabHover; CardHover=-1; return; }
+    if(Page && (Left||Take)){
+        const auto& Cards=PitBook::Menu()[Page];
+        if(!Cards.IsValidIndex(CardHover)) return;
+        const auto& Card=Cards[CardHover];
+        using Z=ECrapsBetZone;
+        if(Take ? S.RemoveBet(Card.Zone) : S.PlaceBet(Card.Zone,Chip)){
+            Pit::Stack(S); Cue(TEXT("chip"),.68f);
+            Call=FString(Take?TEXT("Removed   /   "):TEXT("Bet   /   "))+Card.Title;
+        }else if(Take) Call=TEXT("No removable chip   /   Remove odds first");
+        else if(Card.Zone>=Z::ComeOn4 && Card.Zone<=Z::DontComeOn10) Call=TEXT("Bet Come or Don't Come first. The dice choose the number.");
+        else if(Page==2) Call=TEXT("Check point, parent bet, odds limit and balance");
+        else if(Page==5) Call=TEXT("Bonus closed   /   Wait for the next qualifying seven");
+        else Call=TEXT("Check balance or table limit");
+        return;
+    }
+    int Slot=Press(EKeys::P)?0:Press(EKeys::D)?1:Press(EKeys::F)?2:-1;
+    if(Left||Take) Slot=Hover;
     if(!Pit::Layout().IsValidIndex(Slot)) return;
     const auto& Spot=Pit::Layout()[Slot];
     if(Take?S.RemoveBet(Spot.Zone):S.PlaceBet(Spot.Zone,Chip)){
@@ -157,9 +281,46 @@ void AMadCrapsHUD::DrawHUD()
     Label(S.CurrentPoint?FString::Printf(TEXT("POINT   %d"),S.CurrentPoint):FString(TEXT("COME-OUT")),W*.68,36*K,1.5f,Gold);
     FString Rolls; for(int N:History) Rolls+=FString::Printf(TEXT("%d  "),N);
     Label(Rolls.IsEmpty()?FString(TEXT("VEGAS   /   01")):Rolls,W*.88,36*K,1.12f,Cream);
+    TabHover=-1; CardHover=-1;
+    if(Elapsed<0){
+        const auto& Pages=PitBook::Menu();
+        for(int j=0;j<6;j++){
+            const float X=j*W/6.f;
+            if(MX>=X && MX<X+W/6.f && MY>=74*K && MY<114*K) TabHover=j;
+            float Active=0;
+            if(j) for(const auto& Card:Pages[j]) for(const auto& Bet:S.ActiveBets) if(Bet.Zone==Card.Zone) Active+=Bet.Amount;
+            DrawRect(Page==j?FLinearColor(.08,.20,.17):Night,X,74*K,W/6.f-1,40*K);
+            FString Caption(PitBook::Tabs[j]); if(Active>0) Caption+=FString::Printf(TEXT("  $%.0f"),Active);
+            Label(Caption,X+W/12.f,94*K,1.12f,TabHover==j||Page==j?Gold:Active?Mint:Cream);
+        }
+        if(Page){
+            DrawRect(FLinearColor(.005,.026,.025,.99),0,114*K,W,H-205*K);
+            const auto& Cards=Pages[Page];
+            const int Cols=Page==2?4:Page==5?2:Page==1?6:Page==4?7:6;
+            const int Rows=(Cards.Num()+Cols-1)/Cols;
+            const float CW=.94f*W/Cols,CH=FMath::Min(125.f*K,(H-276*K)/Rows);
+            for(int j=0;j<Cards.Num();j++){
+                const auto& Card=Cards[j];
+                const float X=.03f*W+(j%Cols)*CW,Y=133*K+(j/Cols)*CH;
+                if(MX>=X && MX<X+CW-5*K && MY>=Y && MY<Y+CH-5*K) CardHover=j;
+                float Amt=0;int Mask=0;
+                for(const auto& Bet:S.ActiveBets) if(Bet.Zone==Card.Zone){ Amt+=Bet.Amount; Mask=Bet.TargetNumber; }
+                DrawRect(CardHover==j?FLinearColor(.15,.22,.16):Amt?FLinearColor(.025,.18,.12):FLinearColor(.015,.065,.058),X,Y,CW-5*K,CH-5*K);
+                FString Name(Card.Title); if(Amt) Name+=FString::Printf(TEXT("   $%.0f"),Amt);
+                Label(Name,X+CW*.5f,Y+CH*.31f,1.27f,Amt?Mint:Gold);
+                Label(Card.Rule,X+CW*.5f,Y+CH*.63f,1.03f,Cream);
+                if(Page==5 && Amt){
+                    FString Hits=TEXT("Hit: "); for(int n=2;n<=12;n++) if((Mask&(1<<n)) && !(j==0&&n>6) && !(j==1&&n<8)) Hits+=FString::Printf(TEXT("%d  "),n);
+                    Label(Hits,X+CW*.5f,Y+CH*.83f,1.f,Mint);
+                }
+            }
+            const TCHAR* Notes[]={TEXT(""),TEXT("Commission on wins only   /   Buy: 5% of stake   /   Lay: 5% of profit"),TEXT("Come bets travel automatically. Add odds below their numbers. Pass odds: 3x on 4/10, 4x on 5/9, 5x on 6/8."),TEXT("One roll except Big 6 / 8. Your chip is the total stake, split across combinations."),TEXT("One roll   /   Either order   /   Doubles pay 30:1"),TEXT("Small / Tall / All start after any 7. Fire starts with a shooter: 4, 5 or 6 distinct points pay 24, 249 or 999 to 1.")};
+            Label(Notes[Page],W*.5,H-117*K,1.1f,Cream);
+        }
+    }
     DrawRect(Night,0,H-91*K,W,91*K);
     Label(Elapsed>=0?FString(TEXT("Dice out!")):Call,W*.32,H-63*K,1.45f,Gold);
     if(S.RollCount && Elapsed<0) Label(FString::Printf(TEXT("%d + %d = %d     /     %+.2f"),S.LastDieA,S.LastDieB,S.LastDieA+S.LastDieB,LastNet),W*.75,H-63*K,1.5f,LastNet>=0?Mint:FLinearColor(1,.38,.27));
-    const FString Help=S.PlayerBalance<5 && S.ActiveBets.IsEmpty()?FString(TEXT("R   /   New $1,000 rack")):FString::Printf(TEXT("$%.0f CHIP     1-4: $5 / $10 / $25 / $100      Click: bet      Right-click: remove      SPACE: roll      M: %s"),Chip,Muted?TEXT("unmute"):TEXT("mute"));
+    const FString Help=S.PlayerBalance<5 && S.ActiveBets.IsEmpty()?FString(TEXT("R   /   New $1,000 rack")):FString::Printf(TEXT("$%.0f CHIP     TAB: bets    1-4: $5 / $10 / $25 / $100      Click: bet      Right-click: remove      SPACE: roll      M: %s"),Chip,Muted?TEXT("unmute"):TEXT("mute"));
     Label(Help,W*.5,H-24*K,1.24f,Cream);
 }

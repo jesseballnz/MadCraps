@@ -54,6 +54,29 @@ void ACrapsTableManager::SetBalance(float NewBalance)
 
 bool ACrapsTableManager::PlaceBet(ECrapsBetZone Zone, float Amount, int32 TargetNumber)
 {
+    using Z = ECrapsBetZone;
+    if (Zone == Z::None || Zone > Z::BuffaloYo || (Zone >= Z::ComeOn4 && Zone <= Z::DontComeOn10)) return false;
+    if ((Zone == Z::Come || Zone == Z::DontCome) && !CurrentPoint) return false;
+    if (Zone >= Z::Small && Zone <= Z::Fire) {
+        if (RollCount && (LastDieA + LastDieB != 7 || (Zone == Z::Fire && LastResolution.Outcome != ECrapsOutcome::SevenOut))) return false;
+        TargetNumber = 0;
+    }
+    if (Zone == Z::PassLineOdds || Zone == Z::DontPassOdds || (Zone >= Z::ComeOdds4 && Zone <= Z::DontComeOdds10)) {
+        const bool Line = Zone == Z::PassLineOdds || Zone == Z::DontPassOdds;
+        const bool Dark = Zone == Z::DontPassOdds || Zone >= Z::DontComeOdds4;
+        if (Line && !CurrentPoint) return false;
+        const int Index = (int(Zone)-int(Z::ComeOdds4)+12)%6;
+        const int Numbers[] = {4,5,6,8,9,10};
+        const int Number = Line ? CurrentPoint : Numbers[Index];
+        const Z Parent = Line ? (Dark ? Z::DontPass : Z::PassLine) : Z(int(Dark ? Z::DontComeOn4 : Z::ComeOn4)+Index);
+        float Flat=0, Risk=Amount;
+        for (const auto& Existing:ActiveBets) {
+            if (Existing.Zone==Parent) Flat+=Existing.Amount;
+            if (Existing.Zone==Zone) Risk+=Existing.Amount;
+        }
+        const int Cap = Dark ? 6 : (Number==4 || Number==10 ? 3 : Number==5 || Number==9 ? 4 : 5);
+        if (Risk>Flat*Cap) return false;
+    }
     if (CurrentPoint && (Zone == ECrapsBetZone::PassLine || Zone == ECrapsBetZone::DontPass)) return false;
     float ZoneTotal = Amount;
     for (const auto& Existing : ActiveBets) if (Existing.Zone == Zone) ZoneTotal += Existing.Amount;
@@ -184,6 +207,22 @@ FCrapsRollResolution ACrapsTableManager::SubmitRoll(int32 DieA, int32 DieB)
         for (const auto& B : LastResolution.LosingBets) TableActor->RemoveBet(B.Zone);
     }
 
+    // Move only after settling the previous contracts on this number.
+    using Z = ECrapsBetZone;
+    const int Total = DieA + DieB;
+    const int Numbers[] = {4,5,6,8,9,10};
+    for (auto& Bet : ActiveBets) {
+        if (Bet.Zone==Z::Come || Bet.Zone==Z::DontCome) {
+            for(int i=0;i<6;i++) if(Total==Numbers[i]) {
+                Bet.Zone=Z(int(Bet.Zone==Z::Come ? Z::ComeOn4 : Z::DontComeOn4)+i);
+                Bet.TargetNumber=Total;
+            }
+        } else if (Bet.Zone>=Z::Small && Bet.Zone<=Z::AllNumbers) Bet.TargetNumber |= (1<<Total);
+        else if (Bet.Zone==Z::Fire) {
+            Bet.TargetNumber |= 1; // locked after the first throw
+            if(CurrentPoint==Total) Bet.TargetNumber |= (1<<Total);
+        }
+    }
     // Update manager point state
     CurrentPoint = LastResolution.PointAfterRoll;
 
@@ -302,6 +341,68 @@ float ACrapsTableManager::CalculatePayout(const FCrapsBet& Bet, int32 Total, int
 {
     // Returns net return (including stake) on a win, 0 on no resolution, -Bet.Amount on a loss.
 
+    using Z = ECrapsBetZone;
+    const Z Zone=Bet.Zone;
+    const float Stake=Bet.Amount;
+    const int N[]={4,5,6,8,9,10};
+    if (Zone==Z::Come || Zone==Z::DontCome) {
+        if (Total==12 && Zone==Z::DontCome) return Stake; // return the push, no travel
+        if (Total==7 || Total==11) return Zone==Z::Come ? 2*Stake : -Stake;
+        if (Total==2 || Total==3 || Total==12) return Zone==Z::Come ? -Stake : 2*Stake;
+        return 0;
+    }
+    if ((Zone>=Z::Buy4 && Zone<=Z::DontComeOdds10) || Zone==Z::PassLineOdds || Zone==Z::DontPassOdds) {
+        const bool Line=Zone==Z::PassLineOdds || Zone==Z::DontPassOdds;
+        const int Offset=int(Zone)-int(Z::Buy4);
+        const int Number=Line ? Point : N[Offset%6];
+        const int Group=Line ? (Zone==Z::PassLineOdds ? 4 : 5) : Offset/6;
+        const bool Dark=Group%2==1;
+        if (Total!=Number && Total!=7) return 0;
+        if (!Point && Group==4) return Stake; // come odds off, return when flat resolves
+        if ((Total==7)!=Dark) return -Stake;
+        if (Group==2 || Group==3) return Stake*2;
+        const float TrueOdds=Number==4||Number==10 ? 2.f : Number==5||Number==9 ? 1.5f : 1.2f;
+        const float Win=Dark ? Stake/TrueOdds : Stake*TrueOdds;
+        const float Vig=Group==0 ? Stake*.05f : Group==1 ? Win*.05f : 0.f;
+        return Stake+Win-Vig;
+    }
+    if (Zone>=Z::Hop11 && Zone<=Z::Hop66) {
+        int Index=int(Zone)-int(Z::Hop11);
+        for(int A=1;A<=6;A++) for(int B=A;B<=6;B++) if(Index--==0)
+            return ((LastDieA==A && LastDieB==B)||(LastDieA==B && LastDieB==A)) ? Stake*(A==B?31:16) : -Stake;
+    }
+    if (Zone>=Z::Small && Zone<=Z::AllNumbers) {
+        if(Total==7) return -Stake;
+        const int Mask=Bet.TargetNumber|(1<<Total);
+        const int Required=Zone==Z::Small ? 0x7c : Zone==Z::Tall ? 0x1f00 : 0x1f7c;
+        return (Mask&Required)==Required ? Stake*(Zone==Z::AllNumbers ? 151 : 31) : 0;
+    }
+    if (Zone==Z::Fire) {
+        if (Total!=7 || !Point) return 0;
+        int Count=0;
+        for(int Number:N) if(Bet.TargetNumber&(1<<Number)) ++Count;
+        return Count<4 ? -Stake : Stake*(Count==4 ? 25 : Count==5 ? 250 : 1000);
+    }
+    const bool Extreme=Total==2 || Total==12;
+    const bool Horn=Extreme || Total==3 || Total==11;
+    if (Zone>=Z::Aces && Zone<=Z::Boxcars) {
+        const int Target[]={2,3,11,12};
+        return Total==Target[int(Zone)-int(Z::Aces)] ? Stake*(Extreme?31:16) : -Stake;
+    }
+    if (Zone>=Z::Horn2 && Zone<=Z::Horn12) {
+        const int Target[]={2,3,11,12};
+        const int Units=Total==Target[int(Zone)-int(Z::Horn2)] ? 2 : 1;
+        return Horn ? Stake*Units*(Extreme?31:16)/5.f : -Stake;
+    }
+    if(Zone==Z::World) return Total==7 ? Stake : Horn ? Stake*(Extreme?31:16)/5.f : -Stake;
+    if(Zone==Z::CE) return Total==11 ? Stake*8 : Extreme||Total==3 ? Stake*4 : -Stake;
+    if(Zone==Z::ThreeWaySeven) return Total==7 ? Stake*16/3 : -Stake;
+    if(Zone==Z::Buffalo || Zone==Z::BuffaloYo) {
+        if(LastDieA==LastDieB && Total>=4 && Total<=10) return Stake*31/5;
+        if(Zone==Z::BuffaloYo && Total==11) return Stake*16/5;
+        if(Zone==Z::Buffalo && Total==7) return Stake;
+        return -Stake;
+    }
     switch (Bet.Zone)
     {
     // ---- Pass Line ----
@@ -424,6 +525,13 @@ float ACrapsTableManager::CalculatePayout(const FCrapsBet& Bet, int32 Total, int
 
 bool ACrapsTableManager::IsBetRemovable(ECrapsBetZone Zone) const
 {
+    using Z = ECrapsBetZone;
+    if (Zone>=Z::ComeOn4 && Zone<=Z::ComeOn10) return false;
+    for (const auto& Bet:ActiveBets) {
+        if (Zone==Z::DontPass && Bet.Zone==Z::DontPassOdds) return false;
+        if (Zone>=Z::DontComeOn4 && Zone<=Z::DontComeOn10 && int(Bet.Zone)==int(Zone)+12) return false;
+        if (Zone>=Z::Small && Zone<=Z::Fire && Bet.Zone==Zone && Bet.TargetNumber!=0) return false;
+    }
     // Pass-line flat bet is not removable after the point is set
     if (Zone == ECrapsBetZone::PassLine && CurrentPoint != 0)
     {
