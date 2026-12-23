@@ -2,6 +2,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "CrapsTableTypes.h"
+#include "Players.h"
 #include "MadCrapsMode.generated.h"
 
 UCLASS()
@@ -12,6 +14,10 @@ public:
     AMadCrapsMode();
     virtual void StartPlay() override;
     UPROPERTY() TObjectPtr<class ACrapsTableManager> Session;
+    UPROPERTY() TArray<TObjectPtr<ACrapsTableManager>> Guests;
+    Players::Mind Minds[4];
+    int32 Shooter=0;
+    void BetGuests();
 };
 
 UCLASS()
@@ -19,6 +25,10 @@ class AMadCrapsHUD : public AHUD
 {
     GENERATED_BODY()
 public:
+    int32 DealerIndex=0;
+    float NextThrow=9.f;
+    bool Paused=false;
+    TWeakObjectPtr<class UAudioComponent> Speaking;
     float Elapsed=-1.f, RoomTimer=0.f, Chip=10.f, LastNet=0.f;
     int32 Page=0, TabHover=-1, CardHover=-1;
     int32 A=1, B=1, Hover=-1;

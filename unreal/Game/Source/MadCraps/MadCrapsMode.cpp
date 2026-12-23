@@ -10,6 +10,7 @@
 #include "Sound/SoundWaveProcedural.h"
 #include "Misc/FileHelper.h"
 #include "TimerManager.h"
+#include "Misc/App.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
@@ -27,7 +28,9 @@ void AMadCrapsMode::StartPlay()
     auto* Table = World->SpawnActor<ACrapsTableActor>();
     Session = World->SpawnActor<ACrapsTableManager>();
     if (Session) Session->TableActor = Table;
+    for(int i=0;i<4;i++) Guests.Add(World->SpawnActor<ACrapsTableManager>());
     Super::StartPlay();
+    BetGuests();
     Pit::Build(Table);
     auto* View = World->SpawnActor<ACameraActor>(FVector(0,-108,225), FRotator(-64.36,90,0));
     if (auto* PC = World->GetFirstPlayerController(); PC && View){
@@ -38,10 +41,16 @@ void AMadCrapsMode::StartPlay()
         PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     }
 }
+static const TCHAR* const Dealers[]={TEXT("Ruby"),TEXT("Miles"),TEXT("Kit")};
+static const TCHAR* const Seats[]={TEXT("YOU"),TEXT("Cal / Line"),TEXT("Jo / 6 + 8"),TEXT("Ray / Dark"),TEXT("Liv / Press")};
+void AMadCrapsMode::BetGuests()
+{
+    for(int i=0;i<Guests.Num();++i) if(Guests[i]) Minds[i].Decide(*Guests[i],i,Shooter==i+1);
+}
 void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
 {
     if(Muted) return;
-    const FString Root=Dealer ? FPaths::ProjectSavedDir()/TEXT("Dealer") : FPaths::ProjectContentDir()/TEXT("PitAudio");
+    const FString Root=Dealer ? FPaths::ProjectSavedDir()/TEXT("Dealer")/Dealers[DealerIndex] : FPaths::ProjectContentDir()/TEXT("PitAudio");
     TArray<uint8> Data;
     if(!FFileHelper::LoadFileToArray(Data,*(Root/(Name+TEXT(".pcm")))) || Data.IsEmpty()) return;
     auto* Wave=NewObject<USoundWaveProcedural>(this);
@@ -56,6 +65,7 @@ void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
         Audio=UGameplayStatics::SpawnSoundAtLocation(this,Wave,Source,FRotator::ZeroRotator,Level);
     }else Audio=UGameplayStatics::SpawnSound2D(this,Wave,Level);
     if(!Audio) return;
+    if(Dealer){ if(Speaking.IsValid()) Speaking->Stop(); Speaking=Audio; }
     Voices.RemoveAll([](const auto& Ref){return !Ref.IsValid();});
     Voices.Add(Audio);
     FTimerHandle Stop;
@@ -179,6 +189,8 @@ void AMadCrapsHUD::Tick(float Dt)
         Muted=!Muted; RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
     }
+    if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
+    if(Press(EKeys::T)) Paused=!Paused;
     RoomTimer-=Dt;
     if(!Muted && RoomTimer<=0){
         Cue(FString::Printf(TEXT("room%d"),FMath::RandRange(0,2)),.48f);
@@ -192,6 +204,18 @@ void AMadCrapsHUD::Tick(float Dt)
         Elapsed=-1;
         const float Before=S.PlayerBalance+S.GetTotalWagered();
         const auto Result=S.SubmitRoll(A,B);
+        for(int i=0;i<Mode->Guests.Num();i++) if(auto* Guest=Mode->Guests[i].Get()){
+            const float Equity=Guest->PlayerBalance+Guest->GetTotalWagered();
+            Guest->SubmitRoll(A,B);
+            Mode->Minds[i].Observe(Guest->PlayerBalance+Guest->GetTotalWagered()-Equity);
+        }
+        Mode->Shooter=Players::Next(Mode->Shooter,Result.Outcome==ECrapsOutcome::SevenOut);
+        for(int tries=0;Mode->Shooter && tries<4;tries++){
+            const auto* G=Mode->Guests[Mode->Shooter-1].Get();
+            if(G && (G->PlayerBalance>=5 || G->CurrentPoint)) break;
+            Mode->Shooter=Players::Next(Mode->Shooter,true);
+        }
+        Mode->BetGuests(); NextThrow=9.f;
         Pit::Stack(S);
         LastNet=S.PlayerBalance+S.GetTotalWagered()-Before;
         History.Insert(A+B,0); if(History.Num()>10) History.Pop();
@@ -205,6 +229,14 @@ void AMadCrapsHUD::Tick(float Dt)
         case O::CrapsOut: Call=A+B==12?TEXT("Twelve   /   Don't pass pushes"):TEXT("Craps   /   Don't pass wins"); Voice=A+B==12?TEXT("bar"):TEXT("craps"); break;
         default: Call=FString::Printf(TEXT("%d   /   Point stays %d"),A+B,S.CurrentPoint); break;
         }
+        const int Total=A+B;
+        if(Result.Outcome==O::NaturalWin) Voice=Total==7?TEXT("seven"):TEXT("eleven");
+        if(Result.Outcome==O::CrapsOut && Total!=12) Voice=FString::Printf(TEXT("craps%d"),Total);
+        if(Result.Outcome==O::PointHit) Voice=FString::Printf(TEXT("made%d"),Total);
+        if(Total==4||Total==6||Total==8||Total==10){
+            const TCHAR* Event=Result.Outcome==O::PointSet?TEXT("point"):Result.Outcome==O::PointHit?TEXT("made"):TEXT("");
+            Voice=FString::Printf(TEXT("%s%s%d"),A==B?TEXT("hard"):TEXT("easy"),Event,Total);
+        }
         if(LastNet>0) Cue(TEXT("pay"),.46f);
         Cue(Voice,.74f,true);
         return;
@@ -214,9 +246,15 @@ void AMadCrapsHUD::Tick(float Dt)
     if(Press(EKeys::Three)) Chip=25;
     if(Press(EKeys::Four)) Chip=100;
     if(Press(EKeys::R) && S.PlayerBalance<5 && S.ActiveBets.IsEmpty()){
-        S.InitSession(); History.Reset(); LastNet=0; Call=TEXT("Fresh rack   /   Coming out");
+        S.SetBalance(1000); LastNet=0; Call=TEXT("Fresh rack   /   Table stays live");
     }
-    if(Press(EKeys::SpaceBar)) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
+    if(Mode->Shooter && !Paused && GetWorld()->GetGameViewport() && FApp::HasFocus()) NextThrow-=Dt;
+    const bool Ready=Press(EKeys::SpaceBar);
+    if(!Mode->Shooter && Ready && !S.CurrentPoint){
+        bool Line=false; for(const auto& Bx:S.ActiveBets) if(Bx.Zone==ECrapsBetZone::PassLine || Bx.Zone==ECrapsBetZone::DontPass) Line=true;
+        if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");return;}
+    }
+    if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
     if(Press(EKeys::Tab)){ Page=(Page+1)%6; CardHover=-1; return; }
     const bool Left=Press(EKeys::LeftMouseButton);
     const bool Take=Press(EKeys::RightMouseButton);
@@ -319,6 +357,17 @@ void AMadCrapsHUD::DrawHUD()
         }
     }
     DrawRect(Night,0,H-91*K,W,91*K);
+    const FString Turn=Mode->Shooter==0?FString(TEXT("YOU SHOOT")):FString::Printf(TEXT("%s   %s"),Seats[Mode->Shooter],Paused?TEXT("WAIT"):*FString::Printf(TEXT("%ds"),FMath::CeilToInt(NextThrow)));
+    Label(FString::Printf(TEXT("C: %s   /   %s   /   T: Hold"),Dealers[DealerIndex],*Turn),W*.5,H-80*K,.9f,Mint);
+    for(int i=0;i<Mode->Guests.Num();i++) if(const auto* Guest=Mode->Guests[i].Get()){
+        const float X=(i<2?.065f:.935f)*W,Y=H*(i%2?.61f:.37f);
+        if(Page==0 || Elapsed>=0){
+            DrawRect(Night,X-81*K,Y-36*K,162*K,72*K);
+            Label(Seats[i+1],X,Y-21*K,1.05f,Mode->Shooter==i+1?Gold:Cream);
+            Label(FString::Printf(TEXT("$%.0f  /  $%.0f bet"),Guest->PlayerBalance,Guest->GetTotalWagered()),X,Y,.94f,Cream);
+            Label(FString::Printf(TEXT("Last   %+.2f"),Mode->Minds[i].Net),X,Y+20*K,.9f,Mint);
+        }
+    }
     Label(Elapsed>=0?FString(TEXT("Dice out!")):Call,W*.32,H-63*K,1.45f,Gold);
     if(S.RollCount && Elapsed<0) Label(FString::Printf(TEXT("%d + %d = %d     /     %+.2f"),S.LastDieA,S.LastDieB,S.LastDieA+S.LastDieB,LastNet),W*.75,H-63*K,1.5f,LastNet>=0?Mint:FLinearColor(1,.38,.27));
     const FString Help=S.PlayerBalance<5 && S.ActiveBets.IsEmpty()?FString(TEXT("R   /   New $1,000 rack")):FString::Printf(TEXT("$%.0f CHIP     TAB: bets    1-4: $5 / $10 / $25 / $100      Click: bet      Right-click: remove      SPACE: roll      M: %s"),Chip,Muted?TEXT("unmute"):TEXT("mute"));
