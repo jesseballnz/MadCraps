@@ -22,3 +22,4 @@ Checkpoint after verified changes. Keep generated local dealer audio and engine 
 
 ## Checkpoints
 - Felt pass: items 1–2 implemented. `Tools/check_felt.py` passed 600 projection/pick cases across five aspect ratios. The checks model camera geometry; confirm real viewport scaling, text orientation and chip visibility in the editor.
+- Ledger pass: item 3 implemented. `Tools/check_ticket.py` reconciled 252 mixed-bet throws against bankroll plus open wagers. All previous headless suites passed. Next gate: item 4, native editor build.

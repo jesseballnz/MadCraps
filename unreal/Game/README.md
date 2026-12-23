@@ -23,3 +23,7 @@ Open `MadCraps.uproject` in Unreal Editor and Play. The game mode creates the ta
 V opens or closes the room view. Left/right arrows move between three positions along the rail, G changes rooms, and H toggles a clean view. Returning to the felt restores the fixed betting lens. AI countdowns pause while looking around. These are original stylized room designs, not floor-plan reproductions.
 
 `clang++ -std=c++17 -Wall -Wextra -Werror unreal/Game/Tools/check_interiors.cpp -o build/check_interiors && build/check_interiors` from the repository root checks dimensions, repeated-mesh grouping, and projection of the table and focal points at 16:9. Occlusion, materials and illumination still require inspection in Unreal.
+
+### Review a throw
+
+Press **L** between throws for the table ledger. Left/right selects a seat; up/down pages through bets. The left column is what is on the table now, including AI re-bets. The right is the previous throw, before new wagers, and reports profit/loss excluding returned stakes. Automatic throws pause until you press **L** again. Check `ITERATIONS.md` for the playtest queue.

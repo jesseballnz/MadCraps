@@ -26,6 +26,10 @@ class AMadCrapsHUD : public AHUD
 {
     GENERATED_BODY()
 public:
+    bool LedgerOpen=false;
+    int32 LedgerSeat=0, LedgerPage=0;
+    TArray<FString> LastTicket[5];
+    void RecordTicket(int32 Seat,const ACrapsTableManager& Table,const TArray<FCrapsBet>& Prior,int32 PreviousPoint);
     int32 DealerIndex=0,Venue=0;
     bool Wide=false, CleanView=false, InkVisible=false;
     int32 RoomAngle=0;

@@ -5,6 +5,7 @@
 #include "Camera/CameraComponent.h"
 #include "Pit.h"
 #include "Felt.h"
+#include "Ticket.h"
 #include "Interiors.h"
 #include "Engine/Canvas.h"
 #include "Kismet/GameplayStatics.h"
@@ -183,6 +184,48 @@ static const TArray<TArray<Card>>& Menu(){
     return Pages;
 }
 }
+namespace PitBook {
+static FString BetTitle(Z Zone){
+    for(const auto& Spot:Pit::Layout()) if(Spot.Zone==Zone){
+        if(Zone==Z::Field) return TEXT("Field");
+        if(Zone>=Z::Place4 && Zone<=Z::Place10) return FString(TEXT("Place "))+Spot.Name;
+        if(Zone>=Z::HardWay4 && Zone<=Z::HardWay10) return FString(TEXT("Hard "))+Spot.Name;
+        return Spot.Name;
+    }
+    for(const auto& Cards:Menu()) for(const auto& Item:Cards) if(Item.Zone==Zone)
+        return Zone>=Z::Hop11 && Zone<=Z::Hop66 ? FString(TEXT("Hop "))+Item.Title : FString(Item.Title);
+    return TEXT("Other");
+}
+static TArray<FCrapsBet> Group(const TArray<FCrapsBet>& Bets){
+    TArray<FCrapsBet> Rows;
+    for(const auto& Bet:Bets){
+        auto* Found=Rows.FindByPredicate([&](const FCrapsBet& R){return R.Zone==Bet.Zone;});
+        if(Found) Found->Amount+=Bet.Amount; else Rows.Add(Bet);
+    }
+    return Rows;
+}
+}
+void AMadCrapsHUD::RecordTicket(int32 Seat,const ACrapsTableManager& Table,const TArray<FCrapsBet>& Prior,int32 PreviousPoint)
+{
+    using Z=ECrapsBetZone;
+    auto& Lines=LastTicket[Seat]; Lines.Reset();
+    const int Total=Table.LastDieA+Table.LastDieB;
+    double Net=0;
+    for(const auto& Bet:PitBook::Group(Prior)){
+        const auto R=Ticket::Read(Bet.Amount,Table.LastChipReturn(Bet,PreviousPoint),
+            Bet.Zone==Z::Come||Bet.Zone==Z::DontCome,Bet.Zone==Z::DontPass && !PreviousPoint && Total==12);
+        FString Outcome;
+        switch(R.State){
+        case Ticket::Status::Travel: Outcome=FString::Printf(TEXT("to %d"),Total); break;
+        case Ticket::Status::Push: Outcome=TEXT("push");break;
+        case Ticket::Status::Up: Outcome=TEXT("stays up");break;
+        default: Outcome=FString::Printf(TEXT("%+.2f"),R.Net);break;
+        }
+        Net+=R.Net;
+        Lines.Add(FString::Printf(TEXT("%s   $%.0f    /    %s"),*PitBook::BetTitle(Bet.Zone),Bet.Amount,*Outcome));
+    }
+    Lines.Insert(FString::Printf(TEXT("%d + %d = %d     Net  %+.2f"),Table.LastDieA,Table.LastDieB,Total,Net),0);
+}
 void AMadCrapsHUD::Tick(float Dt)
 {
     Super::Tick(Dt);
@@ -194,6 +237,15 @@ void AMadCrapsHUD::Tick(float Dt)
     if(Press(EKeys::M)){
         Muted=!Muted; RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
+    }
+    if(Elapsed<0 && Press(EKeys::L)){ LedgerOpen=!LedgerOpen; LedgerPage=0; Wide=false; Page=0; Hover=-1; TabHover=-1; }
+    if(LedgerOpen){
+        if(Press(EKeys::Right)||Press(EKeys::Left)){
+            LedgerSeat=(LedgerSeat+(Press(EKeys::Right)?1:4))%5; LedgerPage=0;
+        }
+        if(Press(EKeys::Down)) ++LedgerPage;
+        if(Press(EKeys::Up)) LedgerPage=FMath::Max(0,LedgerPage-1);
+        return;
     }
     if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; Page=0; }
     if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Page=0; }
@@ -233,10 +285,15 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Elapsed<1) return;
         Elapsed=-1;
         const float Before=S.PlayerBalance+S.GetTotalWagered();
+        const int PreviousPoint=S.CurrentPoint;
+        const auto Prior=S.ActiveBets;
         const auto Result=S.SubmitRoll(A,B);
+        RecordTicket(0,S,Prior,PreviousPoint);
         for(int i=0;i<Mode->Guests.Num();i++) if(auto* Guest=Mode->Guests[i].Get()){
             const float Equity=Guest->PlayerBalance+Guest->GetTotalWagered();
+            const auto GuestPrior=Guest->ActiveBets;
             Guest->SubmitRoll(A,B);
+            RecordTicket(i+1,*Guest,GuestPrior,PreviousPoint);
             Mode->Minds[i].Observe(Guest->PlayerBalance+Guest->GetTotalWagered()-Equity);
         }
         Mode->Shooter=Players::Next(Mode->Shooter,Result.Outcome==ECrapsOutcome::SevenOut);
@@ -328,6 +385,30 @@ void AMadCrapsHUD::DrawHUD()
     };
     float MX=-1,MY=-1; PC->GetMousePosition(MX,MY); Hover=-1;
     TabHover=-1; CardHover=-1;
+    if(LedgerOpen){
+        const auto* Player=LedgerSeat==0?Mode->Session.Get():Mode->Guests[LedgerSeat-1].Get();
+        if(!Player) return;
+        const auto Live=PitBook::Group(Player->ActiveBets);
+        const auto& Lines=LastTicket[LedgerSeat];
+        constexpr int PerPage=12;
+        const int Pages=FMath::Max(1,(FMath::Max(Live.Num(),Lines.Num())+PerPage-1)/PerPage);
+        LedgerPage=FMath::Clamp(LedgerPage,0,Pages-1);
+        DrawRect(Night,0,0,W,H);
+        Label(TEXT("TABLE LEDGER   /   Throws paused"),W*.5,52*K,1.55f,Gold);
+        for(int j=0;j<5;j++) Label(Seats[j],W*(.1+.2*j),115*K,1.4f,j==LedgerSeat?Gold:Cream);
+        Label(FString::Printf(TEXT("Rack $%.2f     /     At risk $%.2f"),Player->PlayerBalance,Player->GetTotalWagered()),W*.5,165*K,1.6f,Mint);
+        Label(TEXT("LIVE BETS"),W*.25,222*K,1.34f,Gold);
+        Label(TEXT("LAST THROW   /   NET CHANGE"),W*.75,222*K,1.34f,Gold);
+        if(Live.IsEmpty()) Label(TEXT("No bets up"),W*.25,265*K,1.25f,Cream);
+        if(Lines.IsEmpty()) Label(TEXT("Waiting for a throw"),W*.75,265*K,1.25f,Cream);
+        for(int i=0;i<PerPage;i++){
+            const int j=LedgerPage*PerPage+i; const float Y=(265+i*35)*K;
+            if(Live.IsValidIndex(j)) Label(FString::Printf(TEXT("%s    $%.2f"),*PitBook::BetTitle(Live[j].Zone),Live[j].Amount),W*.25,Y,1.35f,Cream);
+            if(Lines.IsValidIndex(j)) Label(Lines[j],W*.75,Y,1.35f,j==0?Mint:Cream);
+        }
+        Label(FString::Printf(TEXT("Left / right: seat       Up / down: page %d of %d       L: return"),LedgerPage+1,Pages),W*.5,H-53*K,1.25f,Gold);
+        return;
+    }
     if(Wide){
         if(!CleanView){
             DrawRect(Night,W*.5f-197*K,16*K,394*K,47*K);
@@ -416,6 +497,6 @@ void AMadCrapsHUD::DrawHUD()
     }
     Label(Elapsed>=0?FString(TEXT("Dice out!")):Call,W*.32,H-63*K,1.45f,Gold);
     if(S.RollCount && Elapsed<0) Label(FString::Printf(TEXT("%d + %d = %d     /     %+.2f"),S.LastDieA,S.LastDieB,S.LastDieA+S.LastDieB,LastNet),W*.75,H-63*K,1.5f,LastNet>=0?Mint:FLinearColor(1,.38,.27));
-    const FString Help=S.PlayerBalance<5 && S.ActiveBets.IsEmpty()?FString(TEXT("R   /   New $1,000 rack")):FString::Printf(TEXT("$%.0f CHIP     TAB: bets    1-4: $5 / $10 / $25 / $100      Click: bet      Right-click: remove      SPACE: roll      M: %s"),Chip,Muted?TEXT("unmute"):TEXT("mute"));
+    const FString Help=S.PlayerBalance<5 && S.ActiveBets.IsEmpty()?FString(TEXT("R   /   New $1,000 rack")):FString::Printf(TEXT("$%.0f CHIP     L: ledger   TAB: bets    1-4: $5 / $10 / $25 / $100      Click: bet      Right-click: remove      SPACE: roll      M: %s"),Chip,Muted?TEXT("unmute"):TEXT("mute"));
     Label(Help,W*.5,H-24*K,1.24f,Cream);
 }

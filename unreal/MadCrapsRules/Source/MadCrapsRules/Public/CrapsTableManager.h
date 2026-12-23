@@ -156,6 +156,12 @@ public:
     // Blueprint callable API — Roll submission
     // ------------------------------------------------------------------
 
+    /** Immediately after SubmitRoll, read the return for a pre-roll chip. Does not mutate the table. */
+    float LastChipReturn(const FCrapsBet& Bet,int32 PointBefore) const
+    {
+        return CalculatePayout(Bet,LastDieA+LastDieB,PointBefore);
+    }
+
     /**
      * Submit a roll result (from physics dice, server, or test RNG).
      * Resolves all active bets, updates game state, and drives the
