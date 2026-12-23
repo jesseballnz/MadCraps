@@ -4,6 +4,7 @@
 #include "DiceActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 namespace Pit
@@ -63,7 +64,7 @@ void Build(ACrapsTableActor* T)
     if(!T) return;
     const FLinearColor Wood(.14,.041,.016),Leather(.026,.012,.009),Gold(.76,.43,.12),Felt(.008,.123,.087);
     Part(T,{0,0,-14},{236,146,24},Wood);
-    Part(T,{0,0,-1},{222,132,2},Felt);
+    Part(T,{0,0,-1},{222,132,2},Felt)->ComponentTags.Add(TEXT("PitFelt"));
     for(int Side:{-1,1}){
         Part(T,FVector(Side*114,0,3),{9,146,13},Leather);
         Part(T,FVector(Side*110,0,10),{1,144,1},Gold);
@@ -115,6 +116,90 @@ void Throw(ACrapsTableActor* T,float Time,int A,int B)
             const float Spin=(1.f-t)*(1.f-t)*1.5f+.5f*(1.f-t);
             D->SetActorRotation(FRotator(Spin*720,Side*Spin*180,Spin*540).Quaternion()*Final[(i?B:A)-1].Quaternion());
         }
+    }
+}
+}
+
+namespace Pit {
+void Room(ACrapsTableActor* T,int Index)
+{
+    if(!T) return;
+    struct Finish { FLinearColor Wall,Trim,Carpet,Light,Cloth; };
+    const Finish Set[]={
+        {{.22,.052,.012},{.92,.46,.076},{.16,.019,.012},{1,.48,.14},{.009,.16,.07}},
+        {{.21,.16,.11},{.86,.61,.29},{.12,.027,.065},{1,.79,.55},{.17,.018,.047}},
+        {{.59,.48,.35},{.78,.49,.12},{.08,.015,.03},{1,.86,.69},{.032,.065,.15}},
+        {{.012,.039,.05},{.18,.48,.39},{.013,.03,.065},{.12,.86,.74},{.008,.125,.096}}
+    };
+    const auto& F=Set[Index];
+    TArray<USceneComponent*> Existing; T->GetComponents(Existing);
+    for(auto* M:Existing){
+        if(M->ComponentHasTag(TEXT("PitRoom"))) M->DestroyComponent();
+        else if(M->ComponentHasTag(TEXT("PitFelt"))) if(auto* Mesh=Cast<UStaticMeshComponent>(M))
+            if(auto* Mat=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0))) Mat->SetVectorParameterValue(TEXT("Color"),F.Cloth);
+    }
+    auto Shape=[&](FVector P,FVector Size,FLinearColor Tint,bool Round=false){
+        auto* M=Part(T,P,Size,Tint,Round); M->ComponentTags.Add(TEXT("PitRoom")); M->SetCastShadow(false); return M;
+    };
+    auto Glow=[&](FVector P,FLinearColor C){
+        auto* L=NewObject<UPointLightComponent>(T); L->SetupAttachment(T->GetRootComponent());
+        L->SetRelativeLocation(P); L->SetLightColor(C); L->SetIntensity(2600); L->SetAttenuationRadius(590);
+        L->SetCastShadows(false); L->ComponentTags.Add(TEXT("PitRoom")); L->RegisterComponent();
+    };
+    const FLinearColor Onyx(.014,.009,.018),Glass(.74,.83,.88);
+    Shape({0,0,-94},{1800,1800,8},F.Carpet);
+    Shape({0,0,-55},{183,91,70},Onyx);
+    Shape({0,632,116},{1720,22,420},F.Wall);
+    Shape({0,100,326},{1800,1600,10},F.Wall);
+    for(int s:{-1,1}){
+        Shape(FVector(720*s,0,110),{20,1480,420},F.Wall);
+        Glow(FVector(258*s,259,143),F.Light);
+        for(int k=0;k<4;k++) Shape(FVector(s*(160+18*k),100,-89),{2,1250,1},F.Trim);
+    }
+    Glow({0,465,160},F.Light);
+    for(int j=-5;j<=5;j++){
+        const int X=j*110;
+        Shape(FVector(X,508,-17),{75,60,146},Onyx);
+        Shape(FVector(X,474,12),{68,5,84},F.Trim);
+        Shape(FVector(X,470,12),{61,4,76},j%2?FLinearColor(.025,.18,.32):FLinearColor(.41,.018,.046));
+        for(int k=-1;k<=1;k++) Shape(FVector(X+k*18,467,9),{13,2,28},Glass);
+        Shape(FVector(X,423,-49),{6,6,78},F.Trim,true);
+        Shape(FVector(X,423,-10),{40,40,10},F.Carpet,true);
+    }
+    for(int side:{-1,1}) for(int row=0;row<3;row++){
+        const int X=side*(220+row*128);
+        Shape(FVector(X,317,108),{48,48,400},Index==2?Glass:F.Wall,Index!=3);
+        for(int z:{-68,112,263,286}) Shape(FVector(X,317,z),{62,62,9},F.Trim,Index!=3);
+        if(Index==2){ // fluted shafts, stepped capitals
+            for(int k=0;k<12;k++) Shape(FVector(X+24*FMath::Cos(k*PI/6),317+24*FMath::Sin(k*PI/6),102),{4,4,310},F.Wall,true);
+            Shape(FVector(X,317,300),{82,82,18},Glass);
+        }
+        if(Index==0) for(int k:{-1,0,1}) Shape(FVector(X+k*11,291,81),{4,4,238},F.Light);
+    }
+    if(Index==3){ // layered marquee and stepped coves
+        for(int k=0;k<7;k++){
+            Shape(FVector(0,510-k*58,177+k*18),{1280,38,14},Onyx);
+            Shape(FVector(0,490-k*58,177+k*18),{1280,3,5},k%2?FLinearColor(.57,.27,.054):F.Light);
+        }
+    }else{
+        const int Count=Index==1?3:1;
+        for(int j=0;j<Count;j++){
+            const int X=Count==1?0:(j-1)*248;
+            const float R=Index==2?142.f:Index==1?58.f:92.f;
+            Shape(FVector(X,274,268),{6,6,118},F.Trim,true);
+            for(int Ring=1;Ring<=3;Ring++){
+                float Radius=R*Ring/3.f;
+                Shape(FVector(X,274,131+Ring*26),FVector(2*Radius,2*Radius,6),F.Trim,true);
+                for(int k=0;k<16;k++){
+                    const float Angle=2*PI*k/16;
+                    auto* Drop=Shape(FVector(X+Radius*FMath::Cos(Angle),274+Radius*FMath::Sin(Angle),120+Ring*26),FVector(Index==1?13:5,5,24+8*(k%2)),k%2?Glass:F.Light,true);
+                    if(Index==1) Drop->SetRelativeRotation(FRotator(38,k*22.5f,0));
+                }
+            }
+            Glow(FVector(X,246,112),F.Light);
+        }
+        if(Index==2) for(int k=0;k<6;k++) Shape(FVector(0,274,310-k*10),FVector(260+54*k,260+54*k,8),k%2?F.Trim:F.Wall,true);
+        if(Index==0) for(int k=0;k<9;k++) Shape(FVector(0,611,136+k*16),{1250,9,5},F.Trim);
     }
 }
 }

@@ -16,6 +16,7 @@ public:
     UPROPERTY() TObjectPtr<class ACrapsTableManager> Session;
     UPROPERTY() TArray<TObjectPtr<ACrapsTableManager>> Guests;
     Players::Mind Minds[4];
+    UPROPERTY() TObjectPtr<class ACameraActor> TableCamera;
     int32 Shooter=0;
     void BetGuests();
 };
@@ -25,7 +26,8 @@ class AMadCrapsHUD : public AHUD
 {
     GENERATED_BODY()
 public:
-    int32 DealerIndex=0;
+    int32 DealerIndex=0,Venue=0;
+    bool Wide=false;
     float NextThrow=9.f;
     bool Paused=false;
     TWeakObjectPtr<class UAudioComponent> Speaking;

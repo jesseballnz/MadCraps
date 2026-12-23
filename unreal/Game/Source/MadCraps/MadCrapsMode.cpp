@@ -32,7 +32,9 @@ void AMadCrapsMode::StartPlay()
     Super::StartPlay();
     BetGuests();
     Pit::Build(Table);
+    Pit::Room(Table,0);
     auto* View = World->SpawnActor<ACameraActor>(FVector(0,-108,225), FRotator(-64.36,90,0));
+    TableCamera=View;
     if (auto* PC = World->GetFirstPlayerController(); PC && View){
         View->GetCameraComponent()->SetFieldOfView(66.f);
         PC->bAutoManageActiveCameraTarget=false;
@@ -41,6 +43,7 @@ void AMadCrapsMode::StartPlay()
         PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     }
 }
+static const TCHAR* const Venues[]={TEXT("Golden Nugget"),TEXT("Bellagio"),TEXT("Caesars Palace"),TEXT("MGM Grand")};
 static const TCHAR* const Dealers[]={TEXT("Ruby"),TEXT("Miles"),TEXT("Kit")};
 static const TCHAR* const Seats[]={TEXT("YOU"),TEXT("Cal / Line"),TEXT("Jo / 6 + 8"),TEXT("Ray / Dark"),TEXT("Liv / Press")};
 void AMadCrapsMode::BetGuests()
@@ -189,6 +192,13 @@ void AMadCrapsHUD::Tick(float Dt)
         Muted=!Muted; RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
     }
+    if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; Page=0; }
+    if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Page=0; }
+    if(Mode->TableCamera){
+        const bool Look=Wide && !Page;
+        Mode->TableCamera->SetActorLocationAndRotation(Look?FVector(0,-201,91):FVector(0,-108,225),Look?FRotator(-10,90,0):FRotator(-64.36,90,0));
+        Mode->TableCamera->GetCameraComponent()->SetFieldOfView(Look?83.f:66.f);
+    }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
     RoomTimer-=Dt;
@@ -255,10 +265,10 @@ void AMadCrapsHUD::Tick(float Dt)
         if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");return;}
     }
     if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
-    if(Press(EKeys::Tab)){ Page=(Page+1)%6; CardHover=-1; return; }
+    if(Press(EKeys::Tab)){ Wide=false; Page=(Page+1)%6; CardHover=-1; return; }
     const bool Left=Press(EKeys::LeftMouseButton);
     const bool Take=Press(EKeys::RightMouseButton);
-    if(Left && TabHover>=0){ Page=TabHover; CardHover=-1; return; }
+    if(Left && TabHover>=0){ Page=TabHover; Wide=false; CardHover=-1; return; }
     if(Page && (Left||Take)){
         const auto& Cards=PitBook::Menu()[Page];
         if(!Cards.IsValidIndex(CardHover)) return;
@@ -275,6 +285,7 @@ void AMadCrapsHUD::Tick(float Dt)
         return;
     }
     int Slot=Press(EKeys::P)?0:Press(EKeys::D)?1:Press(EKeys::F)?2:-1;
+    if((Left||Take) && Wide){Wide=false;return;}
     if(Left||Take) Slot=Hover;
     if(!Pit::Layout().IsValidIndex(Slot)) return;
     const auto& Spot=Pit::Layout()[Slot];
@@ -297,7 +308,7 @@ void AMadCrapsHUD::DrawHUD()
     };
     float MX=-1,MY=-1; PC->GetMousePosition(MX,MY); Hover=-1;
     const int Numbers[]={4,5,6,8,9,10};
-    for(int i=0;i<Pit::Layout().Num();i++){
+    for(int i=0;!Wide && i<Pit::Layout().Num();i++){
         const auto& L=Pit::Layout()[i];
         const auto Pos=Project({L.X,L.Y,0});
         const auto TL=Project({L.X-L.W*.5,L.Y+L.H*.5,0});
@@ -313,7 +324,8 @@ void AMadCrapsHUD::DrawHUD()
         if(Amt>0) Label(FString::Printf(TEXT("$%.0f"),Amt),BR.X-21*K,Pos.Y,1.12f,Mint);
     }
     DrawRect(Night,0,0,W,74*K); DrawRect(Gold,0,73*K,W,K);
-    Label(TEXT("MAD  CRAPS"),W*.095,36*K,2,Gold);
+    Label(TEXT("MAD  CRAPS"),W*.095,23*K,1.65f,Gold);
+    Label(FString::Printf(TEXT("G: %s   V: View"),Venues[Venue]),W*.095,53*K,.95f,Cream);
     Label(FString::Printf(TEXT("BANK   $%.2f"),S.PlayerBalance),W*.29,36*K,1.5f,Cream);
     Label(FString::Printf(TEXT("IN PLAY   $%.2f"),S.GetTotalWagered()),W*.49,36*K,1.5f,Cream);
     Label(S.CurrentPoint?FString::Printf(TEXT("POINT   %d"),S.CurrentPoint):FString(TEXT("COME-OUT")),W*.68,36*K,1.5f,Gold);
