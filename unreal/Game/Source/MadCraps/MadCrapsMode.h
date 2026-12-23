@@ -27,7 +27,8 @@ class AMadCrapsHUD : public AHUD
     GENERATED_BODY()
 public:
     int32 DealerIndex=0,Venue=0;
-    bool Wide=false;
+    bool Wide=false, CleanView=false;
+    int32 RoomAngle=0;
     float NextThrow=9.f;
     bool Paused=false;
     TWeakObjectPtr<class UAudioComponent> Speaking;

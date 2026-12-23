@@ -4,6 +4,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Pit.h"
+#include "Interiors.h"
 #include "Engine/Canvas.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
@@ -194,10 +195,24 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; Page=0; }
     if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Page=0; }
+    if(Wide && Elapsed<0){
+        if(Press(EKeys::Left)) RoomAngle=RoomAngle<=-1?1:RoomAngle-1;
+        if(Press(EKeys::Right)) RoomAngle=RoomAngle>=1?-1:RoomAngle+1;
+        if(Press(EKeys::H)) CleanView=!CleanView;
+    }
+    if(!Wide) CleanView=false;
     if(Mode->TableCamera){
         const bool Look=Wide && !Page;
-        Mode->TableCamera->SetActorLocationAndRotation(Look?FVector(0,-201,91):FVector(0,-108,225),Look?FRotator(-10,90,0):FRotator(-64.36,90,0));
-        Mode->TableCamera->GetCameraComponent()->SetFieldOfView(Look?83.f:66.f);
+        auto* Cam=Mode->TableCamera.Get();
+        const auto Lens=Interiors::Camera(RoomAngle);
+        const FVector Goal=Look?FVector(Lens.X,Lens.Y,Lens.Z):FVector(0,-108,225);
+        const FRotator Aim=Look?FRotator(Lens.Pitch,Lens.Yaw,0):FRotator(-64.36,90,0);
+        // Ease across the rail, but never slide the clickable betting surface.
+        const float Alpha=Look?1.f-FMath::Exp(-6.f*Dt):1.f;
+        Cam->SetActorLocationAndRotation(FMath::Lerp(Cam->GetActorLocation(),Goal,double(Alpha)),
+            FQuat::Slerp(Cam->GetActorQuat(),Aim.Quaternion(),Alpha));
+        auto* Optics=Cam->GetCameraComponent();
+        Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Look?float(Lens.Fov):66.f,Alpha));
     }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
@@ -258,16 +273,17 @@ void AMadCrapsHUD::Tick(float Dt)
     if(Press(EKeys::R) && S.PlayerBalance<5 && S.ActiveBets.IsEmpty()){
         S.SetBalance(1000); LastNet=0; Call=TEXT("Fresh rack   /   Table stays live");
     }
-    if(Mode->Shooter && !Paused && GetWorld()->GetGameViewport() && FApp::HasFocus()) NextThrow-=Dt;
-    const bool Ready=Press(EKeys::SpaceBar);
+    if(Mode->Shooter && !Wide && !Paused && GetWorld()->GetGameViewport() && FApp::HasFocus()) NextThrow-=Dt;
+    const bool Ready=!Wide && Press(EKeys::SpaceBar);
     if(!Mode->Shooter && Ready && !S.CurrentPoint){
         bool Line=false; for(const auto& Bx:S.ActiveBets) if(Bx.Zone==ECrapsBetZone::PassLine || Bx.Zone==ECrapsBetZone::DontPass) Line=true;
         if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");return;}
     }
-    if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
+    if((!Mode->Shooter && Ready) || (Mode->Shooter && !Wide && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
     if(Press(EKeys::Tab)){ Wide=false; Page=(Page+1)%6; CardHover=-1; return; }
     const bool Left=Press(EKeys::LeftMouseButton);
     const bool Take=Press(EKeys::RightMouseButton);
+    if(Wide){ if(Left||Take) Wide=false; return; }
     if(Left && TabHover>=0){ Page=TabHover; Wide=false; CardHover=-1; return; }
     if(Page && (Left||Take)){
         const auto& Cards=PitBook::Menu()[Page];
@@ -285,7 +301,6 @@ void AMadCrapsHUD::Tick(float Dt)
         return;
     }
     int Slot=Press(EKeys::P)?0:Press(EKeys::D)?1:Press(EKeys::F)?2:-1;
-    if((Left||Take) && Wide){Wide=false;return;}
     if(Left||Take) Slot=Hover;
     if(!Pit::Layout().IsValidIndex(Slot)) return;
     const auto& Spot=Pit::Layout()[Slot];
@@ -307,6 +322,16 @@ void AMadCrapsHUD::DrawHUD()
         DrawText(Str,C,X-Width*.5f,Y-Height*.5f,nullptr,Scale*K);
     };
     float MX=-1,MY=-1; PC->GetMousePosition(MX,MY); Hover=-1;
+    TabHover=-1; CardHover=-1;
+    if(Wide){
+        if(!CleanView){
+            DrawRect(Night,W*.5f-197*K,16*K,394*K,47*K);
+            Label(Venues[Venue],W*.5f,39*K,1.65f,Gold);
+            DrawRect(Night,0,H-51*K,W,51*K);
+            Label(TEXT("LEFT / RIGHT: move along rail      G: casino      H: hide HUD      V: return to felt"),W*.5f,H-25*K,1.16f,Cream);
+        }
+        return;
+    }
     const int Numbers[]={4,5,6,8,9,10};
     for(int i=0;!Wide && i<Pit::Layout().Num();i++){
         const auto& L=Pit::Layout()[i];

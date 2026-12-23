@@ -1,4 +1,6 @@
 #include "Pit.h"
+#include "Interiors.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "CrapsTableActor.h"
 #include "CrapsTableManager.h"
 #include "DiceActor.h"
@@ -157,15 +159,40 @@ void Room(ACrapsTableActor* T,int Index)
         for(int k=0;k<4;k++) Shape(FVector(s*(160+18*k),100,-89),{2,1250,1},F.Trim);
     }
     Glow({0,465,160},F.Light);
-    for(int j=-5;j<=5;j++){
-        const int X=j*110;
-        Shape(FVector(X,508,-17),{75,60,146},Onyx);
-        Shape(FVector(X,474,12),{68,5,84},F.Trim);
-        Shape(FVector(X,470,12),{61,4,76},j%2?FLinearColor(.025,.18,.32):FLinearColor(.41,.018,.046));
-        for(int k=-1;k<=1;k++) Shape(FVector(X+k*18,467,9),{13,2,28},Glass);
-        Shape(FVector(X,423,-49),{6,6,78},F.Trim,true);
-        Shape(FVector(X,423,-10),{40,40,10},F.Carpet,true);
+    // Batch repeating decor by primitive and finish, not per individual object.
+    const FLinearColor Palette[]={
+        F.Trim,{.83,.69,.48},{.008,.009,.014},{.23,.01,.035},{.012,.16,.46},
+        {.01,.49,.34},{1,.46,.06},{.88,.054,.02},{.38,.04,.52},{.6,.84,1},
+        {.092,.029,.008},{.014,.095,.045}
+    };
+    static_assert(UE_ARRAY_COUNT(Palette)==Interiors::FinishCount);
+    constexpr int BatchCount=3*int(Interiors::FinishCount);
+    TArray<FTransform> Batches[BatchCount];
+    Interiors::Furnish(Index,[&](const Interiors::Piece& P){
+        Batches[int(P.Shape)*int(Interiors::FinishCount)+int(P.Surface)].Emplace(
+            FRotator(P.Pitch,P.Yaw,P.Roll).Quaternion(),FVector(P.X,P.Y,P.Z),FVector(P.W,P.D,P.H)/100.);
+    });
+    const TCHAR* Models[]={TEXT("/Engine/BasicShapes/Cube.Cube"),TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),TEXT("/Engine/BasicShapes/Sphere.Sphere")};
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+    for(int n=0;n<BatchCount;n++){
+        if(Batches[n].IsEmpty()) continue;
+        auto* Batch=NewObject<UInstancedStaticMeshComponent>(T);
+        Batch->SetupAttachment(T->GetRootComponent());
+        Batch->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,Models[n/int(Interiors::FinishCount)]));
+        Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Batch->SetCanEverAffectNavigation(false);
+        Batch->SetCastShadow(false);
+        Batch->ComponentTags.Add(TEXT("PitRoom"));
+        if(Base) if(auto* Mat=Batch->CreateDynamicMaterialInstance(0,Base))
+            Mat->SetVectorParameterValue(TEXT("Color"),Palette[n%int(Interiors::FinishCount)]);
+        Batch->AddInstances(Batches[n],false,false,false);
+        Batch->RegisterComponent();
     }
+    // Keep the foreground neutral so players can read the dice and chips.
+    if(Index==0) Glow({0,475,52},FLinearColor(.09,.58,1));
+    if(Index==1) Glow({0,393,116},FLinearColor(1,.54,.42));
+    if(Index==2) Glow({0,534,115},FLinearColor(.39,.55,1));
+    if(Index==3) Glow({0,388,51},FLinearColor(.04,1,.6));
     for(int side:{-1,1}) for(int row=0;row<3;row++){
         const int X=side*(220+row*128);
         Shape(FVector(X,317,108),{48,48,400},Index==2?Glass:F.Wall,Index!=3);
@@ -181,25 +208,24 @@ void Room(ACrapsTableActor* T,int Index)
             Shape(FVector(0,510-k*58,177+k*18),{1280,38,14},Onyx);
             Shape(FVector(0,490-k*58,177+k*18),{1280,3,5},k%2?FLinearColor(.57,.27,.054):F.Light);
         }
-    }else{
-        const int Count=Index==1?3:1;
+    }else if(Index!=1){
+        const int Count=1;
         for(int j=0;j<Count;j++){
             const int X=Count==1?0:(j-1)*248;
-            const float R=Index==2?142.f:Index==1?58.f:92.f;
+            const float R=Index==2?112.f:82.f;
             Shape(FVector(X,274,268),{6,6,118},F.Trim,true);
             for(int Ring=1;Ring<=3;Ring++){
                 float Radius=R*Ring/3.f;
                 Shape(FVector(X,274,131+Ring*26),FVector(2*Radius,2*Radius,6),F.Trim,true);
                 for(int k=0;k<16;k++){
                     const float Angle=2*PI*k/16;
-                    auto* Drop=Shape(FVector(X+Radius*FMath::Cos(Angle),274+Radius*FMath::Sin(Angle),120+Ring*26),FVector(Index==1?13:5,5,24+8*(k%2)),k%2?Glass:F.Light,true);
-                    if(Index==1) Drop->SetRelativeRotation(FRotator(38,k*22.5f,0));
+                    Shape(FVector(X+Radius*FMath::Cos(Angle),274+Radius*FMath::Sin(Angle),120+Ring*26),FVector(5,5,24+8*(k%2)),k%2?Glass:F.Light,true);
                 }
             }
             Glow(FVector(X,246,112),F.Light);
         }
         if(Index==2) for(int k=0;k<6;k++) Shape(FVector(0,274,310-k*10),FVector(260+54*k,260+54*k,8),k%2?F.Trim:F.Wall,true);
-        if(Index==0) for(int k=0;k<9;k++) Shape(FVector(0,611,136+k*16),{1250,9,5},F.Trim);
+        if(Index==0) for(int k=0;k<9;k++) Shape(FVector(0,611,166+k*12),{1250,9,5},F.Trim);
     }
 }
 }
