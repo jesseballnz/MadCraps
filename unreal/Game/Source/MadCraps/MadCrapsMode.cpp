@@ -700,6 +700,21 @@ void AMadCrapsHUD::DrawHUD()
             DrawRect(FLinearColor(.004,.008,.012,.80),X-Width*K*.5,Y-17*K,Width*K,34*K);
             Label(Text,X,Y,1.14f,Color);
         };
+        static bool KeysOn=true;
+        if(PC->WasInputKeyJustPressed(EKeys::F1)) KeysOn=!KeysOn;
+        if(!CleanView){
+            if(!KeysOn) Label(TEXT("F1  controls"),W-70*K,H-12*K,.8f,FLinearColor(.96,.89,.73,.55f));
+            else {
+                FString Nav;
+                if(AtSlots>=0) Nav=TEXT("Esc  back to floor   /   S  leave slots   /   G  casino   /   M  sound   /   F1  hide");
+                else if(House::Seat()==0) Nav=TEXT("Esc  back to floor   /   K  leave poker   /   G  casino   /   M  sound   /   F1  hide");
+                else if(House::Seat()==1) Nav=TEXT("Esc  back to floor   /   O  leave roulette   /   G  casino   /   M  sound   /   F1  hide");
+                else Nav=TEXT("Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   K  poker   /   O  roulette   /   S  slots   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
+                const float NW=FMath::Min(W/K-20.f,1340.f);
+                DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-26*K,NW*K,20*K);
+                Label(Nav,W*.5,H-16*K,.82f,FLinearColor(.96,.89,.73,.9f));
+            }
+        }
         if(House::Seated()||AtSlots>=0){
             const bool Slot=AtSlots>=0;
             if(!Slot && House::Seat()==0){
@@ -731,7 +746,7 @@ void AMadCrapsHUD::DrawHUD()
             const FString Detail=Slot?FString::Printf(TEXT("%d lines   /   $%.2f per line"),Lines,SlotLine/100.f):House::Glass();
             Badge(W*.5,34*K,370,ResultTime>0?Call:Detail,Mint);
             const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-5: chip   /   Backspace: clear   /   Space: spin");
-            Badge(W*.5,H-30*K,790,Guide,Cream);return;
+            Badge(W*.5,H-52*K,790,Guide,Cream);return;
         }
         if(Elapsed<0 && Landing<=0){
             FVector O,D;
@@ -755,9 +770,9 @@ void AMadCrapsHUD::DrawHUD()
                 if(Mode->Shooter && Hover<0) Hint=FString::Printf(TEXT("%s   /   %s"),Seats[Mode->Shooter],Paused?TEXT("Held"):*FString::Printf(TEXT("Roll in %ds"),FMath::CeilToInt(NextThrow)));
                 if(ResultTime>0)Hint=Call;
                 if(S.GetTotalWagered()>0)Badge(W*.5,34*K,455,TEXT("Right-click: take one   /   Backspace: take all eligible"),Cream);
-                Badge(W*.5,H-41*K,500,Hint,Mint);
-                Badge(150*K,H-41*K,264,FString::Printf(TEXT("$%.0f chip   /   1-5  chips   /   V  view"),Chip),Cream);
-                Badge(W-142*K,H-41*K,250,S.CurrentPoint?FString::Printf(TEXT("Point %d   /   SPACE  roll"),S.CurrentPoint):FString(TEXT("P  pass   /   SPACE  roll")),Gold);
+                Badge(W*.5,H-58*K,500,Hint,Mint);
+                Badge(150*K,H-58*K,264,FString::Printf(TEXT("$%.0f chip   /   1-5  chips   /   V  view"),Chip),Cream);
+                Badge(W-142*K,H-58*K,250,S.CurrentPoint?FString::Printf(TEXT("Point %d   /   SPACE  roll"),S.CurrentPoint):FString(TEXT("P  pass   /   SPACE  roll")),Gold);
             }
         }
         return;
