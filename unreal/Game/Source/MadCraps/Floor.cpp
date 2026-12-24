@@ -1,6 +1,7 @@
 #include "People.h"
 #include "Floor.h"
 #include "Slots.h"
+#include "SlotArt.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/PointLightComponent.h"
@@ -9,7 +10,8 @@
 #include "Materials/MaterialInterface.h"
 namespace Floor {
 static constexpr int Machines=8;
-struct Cell { TWeakObjectPtr<UStaticMeshComponent> Plate; TWeakObjectPtr<UTextRenderComponent> Glyph; int Shown=-1; };
+static TWeakObjectPtr<USceneComponent> Root;
+static const FVector Button(17,-31,8);
 struct Seat {
     int Kind=0;
     int Stop[5]{};
@@ -19,7 +21,12 @@ struct Seat {
     float Wallet=0;
     uint64_t Rng=1;
     FVector At=FVector::ZeroVector;
-    Cell Grid[5][3],Top[5][3];
+    SlotArt::Window Grid,Top;
+    TWeakObjectPtr<UTextRenderComponent> Meter;
+    TWeakObjectPtr<UStaticMeshComponent> Trace[4],Cap;
+    int Wins[10]{}, NWins=0, Last=-2;
+    float Flash=0;
+    bool Dirty=true;
     TWeakObjectPtr<UPointLightComponent> Lamp;
     TWeakObjectPtr<USceneComponent> Body;
 };
@@ -41,27 +48,25 @@ static UStaticMeshComponent* Box(AActor* Owner,FVector P,FVector Size,FLinearCol
     M->RegisterComponent();
     return M;
 }
-static FLinearColor InkOf(int Sym){
-    static const FLinearColor C[]={
-        FLinearColor(1,.78,.22),FLinearColor(.86,.08,.08),FLinearColor(.92,.9,.84),FLinearColor(.98,.72,.12),
-        FLinearColor(.55,.18,.72),FLinearColor(1,.42,.05),FLinearColor(.86,.9,.22),FLinearColor(.72,.04,.1),FLinearColor(.35,.85,1)
-    };
-    return C[FMath::Clamp(Sym,0,8)];
-}
 static const TCHAR* Letter(int Sym){
     static const TCHAR* L[]={TEXT("W"),TEXT("7"),TEXT("="),TEXT("B"),TEXT("P"),TEXT("O"),TEXT("L"),TEXT("C"),TEXT("*")};
     return L[FMath::Clamp(Sym,0,8)];
 }
-static void Show(Seat& S,int Reel,int Row,int Sym){
-    auto& G=S.Grid[Reel][Row];
-    if(G.Shown==Sym) return;
-    G.Shown=Sym;
-    if(G.Plate.IsValid()) if(auto* Mat=Cast<UMaterialInstanceDynamic>(G.Plate->GetMaterial(0)))
-        Mat->SetVectorParameterValue(TEXT("Color"),InkOf(Sym));
-    if(G.Glyph.IsValid()) G.Glyph->SetText(FText::FromString(Letter(Sym)));
-    auto& Mirror=S.Top[Reel][Row];
-    if(Mirror.Plate.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(Mirror.Plate->GetMaterial(0)))Mat->SetVectorParameterValue(TEXT("Color"),InkOf(Sym));
-    if(Mirror.Glyph.IsValid())Mirror.Glyph->SetText(FText::FromString(Letter(Sym)));
+bool HitSpin(int Machine,FVector Origin,FVector Direction){
+    if(!Root.IsValid()||Machine<0||Machine>=Machines)return false;
+    const auto& Space=Root->GetComponentTransform();
+    const FVector O=Space.InverseTransformPosition(Origin)-Bank[Machine].At-Button;
+    const FVector D=Space.InverseTransformVector(Direction);
+    if(D.Y<=1.e-7||O.Y>=0)return false;
+    FVector P=O-D*(O.Y/D.Y);
+    return P.X*P.X+P.Z*P.Z<=36.;
+}
+static float Position(const Seat& S,int r){
+    if(S.Spin<=0)return S.Stop[r];
+    float t=FMath::Min(1.f,(1-S.Spin)/(.64f+.36f*r/(S.Kind?2:4)));
+    // Constant strip speed followed by a quadratic brake; stop on the exact ticket.
+    float u=t<.44f?t/.72f:1.f-(1-t)*(1-t)/.8064f;
+    return FMath::Lerp(S.From[r],S.To[r],u);
 }
 static int Symbol(const Seat& S,int Reel,float Stop,int Row){
     const int Base=FMath::FloorToInt(Stop);
@@ -80,81 +85,110 @@ FString Glass(int Machine){
     FString Out;
     const int Reels=S.Kind?3:5;
     for(int Row=0;Row<3;Row++){
-        for(int Reel=0;Reel<Reels;Reel++) Out+=FString::Printf(TEXT(" %s"),Letter(Symbol(S,Reel,S.Spin>0?FMath::Lerp(S.From[Reel],S.To[Reel],1.f-S.Spin*S.Spin):S.Stop[Reel],Row)));
+        for(int Reel=0;Reel<Reels;Reel++) Out+=FString::Printf(TEXT(" %s"),Letter(Symbol(S,Reel,Position(S,Reel),Row)));
         if(Row<2) Out+=TEXT("\n");
     }
     return Out;
 }
 static void Paint(Seat& S){
     const int Reels=S.Kind?3:5;
-
-    for(int Reel=0;Reel<Reels;Reel++){
-        const float T=FMath::Min(1.f,(1.f-S.Spin)/(.66f+.34f*Reel/(Reels-1)));
-        const float U=T*(2.f-T);
-        const float Stop=S.Spin>0?FMath::Lerp(S.From[Reel],S.To[Reel],U):float(S.Stop[Reel]);
-        for(int Row=0;Row<3;Row++) Show(S,Reel,Row,Symbol(S,Reel,Stop,Row));
+    const double Pitch=50./Reels;
+    if(S.Dirty||S.Spin>0){
+        for(int r=0;r<Reels;r++){
+            float stop=Position(S,r);
+            double fraction=stop-FMath::FloorToInt(stop),col=r-(Reels-1)*.5;
+            for(int row=0;row<4;row++){
+                int sym=Symbol(S,r,stop,row);
+                S.Grid.Tile(sym,col*Pitch,row-1-fraction,Pitch,10);
+                if(S.Top.Face.IsValid())S.Top.Tile(sym,col*70/Reels,row-1-fraction,70./Reels,14);
+            }
+        }
+        S.Grid.Flush();S.Top.Flush();S.Dirty=S.Spin>0;
+    }
+    int line=S.Spin>0?-3:S.NWins?S.Wins[int(S.Flash/.85f)%S.NWins]:-1;
+    if(line==S.Last)return;
+    S.Last=line;
+    FString caption=S.Kind?TEXT("1 LINE"):TEXT("9 LINES");
+    if(line==-3)caption=TEXT("ROLLING");
+    else if(line>=0){
+        const FString path=line==9?FString(TEXT("GEMS")):FString::Printf(TEXT("L%d"),line+1);
+        caption=FString::Printf(TEXT("%s  $%.2f"),*path,S.Win/100.);
+    }
+    else if(S.Stake)caption=FString::Printf(TEXT("BET  $%.2f"),S.Stake/100.);
+    if(auto* Text=S.Meter.Get())Text->SetText(FText::FromString(caption));
+    if(auto* Cap=S.Cap.Get())if(auto* M=Cast<UMaterialInstanceDynamic>(Cap->GetMaterial(0)))
+        M->SetVectorParameterValue(TEXT("Color"),line==-3?FLinearColor(.24,.01,.025):line>=0?FLinearColor(.01,.7,.32):FLinearColor(.91,.012,.055));
+    for(int r=0;r<Reels-1;r++)if(auto* Bar=S.Trace[r].Get()){
+        bool show=(line>=0&&line<9)||(line==-1&&S.Kind);
+        Bar->SetVisibility(show);
+        if(!show)continue;
+        int n=FMath::Max(line,0);
+        double a=10*(1-Slots::Lights::Line[n][r]),b=10*(1-Slots::Lights::Line[n][r+1]);
+        Bar->SetRelativeLocationAndRotation(S.At+FVector((r+1-Reels*.5)*Pitch,-26.35,34+(a+b)*.5),FRotator(FMath::RadiansToDegrees(atan2(b-a,Pitch)),0,0));
+        Bar->SetRelativeScale3D(FVector(sqrt(Pitch*Pitch+(b-a)*(b-a)),.12,line<0?.13:.38)/100.);
     }
 }
 void Build(AActor* T){
-    if(!T || Built) return;
-    Built=true;
+    if(!T || (Built && Root.IsValid())) return;
+    Built=true;Root=T->GetRootComponent();
+    auto* Art=SlotArt::Print(T);
     const FLinearColor Cabinet(.03,.02,.045), Brass(.72,.54,.22), Screen(.01,.012,.02);
     for(int i=0;i<Machines;i++){
         auto& S=Bank[i];
+        S=Seat{};
         S.Kind=i%2;
         S.Rng=0x51F000 + uint64_t(i+1)*0x9E3779B97F4A7C15ull;
         S.Wallet=380.f+70.f*i;
         S.Cool=0.8f+0.37f*i;
         const float X=(i-3.5f)*92.f;
         S.At=FVector(X,438,0);
-        Box(T,S.At+FVector(0,0,8),{64,42,168},Cabinet);
-        Box(T,S.At+FVector(0,-22,34),{54,3,40},Screen);
-        Box(T,S.At+FVector(0,-23,58),{58,4,6},Brass);
-        auto* Label=NewObject<UTextRenderComponent>(T);
-        Label->SetupAttachment(T->GetRootComponent());
-        Label->SetRelativeLocation(S.At+FVector(0,-24,62));
-        Label->SetRelativeRotation(FRotator(0,-90,0));
-        Label->SetHorizontalAlignment(EHTA_Center);
-        Label->SetTextRenderColor(FColor(255,214,120));
-        Label->SetWorldSize(3.4f);
-        Label->SetText(FText::FromString(S.Kind?TEXT("RAIL BELLS"):TEXT("NUGGET LIGHTS")));
-        Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Label->ComponentTags.Add(TEXT("SlotBank"));
-        Label->RegisterComponent();
-        const int Reels=S.Kind?3:5;
-        const bool Topper=i==2||i==3||i==4||i==5;
-        if(Topper){
-            Box(T,S.At+FVector(0,-32,109),{80,6,50},Brass);
-            Box(T,S.At+FVector(0,-36,109),{77,3,47},Screen);
-        }
-        for(int Reel=0;Reel<Reels;Reel++) for(int Row=0;Row<3;Row++){
-            const FVector P=S.At+FVector((Reel-(Reels-1)/2.f)*8.6f,-24.2f,42.f-Row*9.2f);
-            auto* Plate=Box(T,P,{7.6,1.2,8.2},InkOf(0));
-            auto* Glyph=NewObject<UTextRenderComponent>(T);
-            Glyph->SetupAttachment(T->GetRootComponent());
-            Glyph->SetRelativeLocation(P+FVector(0,-1.1f,0));
-            Glyph->SetRelativeRotation(FRotator(0,-90,0));
-            Glyph->SetHorizontalAlignment(EHTA_Center);
-            Glyph->SetVerticalAlignment(EVRTA_TextCenter);
-            Glyph->SetTextRenderColor(FColor(12,8,10));
-            Glyph->SetWorldSize(4.6f);
-            Glyph->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Glyph->ComponentTags.Add(TEXT("SlotBank"));
-            Glyph->RegisterComponent();
-            S.Grid[Reel][Row]={Plate,Glyph,-1};
-            if(Topper){
-                const FVector Q=S.At+FVector((Reel-(Reels-1)*.5)*14,-38.5,123-Row*14);
-                auto* Tile=Box(T,Q,{13,1.5,13},InkOf(0));
-                auto* Mark=NewObject<UTextRenderComponent>(T);Mark->SetupAttachment(T->GetRootComponent());
-                Mark->SetRelativeLocation(Q+FVector(0,-1.1,0));Mark->SetRelativeRotation(FRotator(0,-90,0));
-                Mark->SetHorizontalAlignment(EHTA_Center);Mark->SetVerticalAlignment(EVRTA_TextCenter);
-                Mark->SetTextRenderColor(FColor(14,9,12));Mark->SetWorldSize(10);Mark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                Mark->RegisterComponent();S.Top[Reel][Row]={Tile,Mark,-1};
+        const FLinearColor Enamel=S.Kind?FLinearColor(.24,.008,.035):FLinearColor(.004,.12,.14);
+        const FLinearColor Gold(1,.69,.23),Ivory(1,.88,.52);
+        auto Panel=[&](double x,double y,double z,double w,double d,double h,FLinearColor c){
+            return Box(T,S.At+FVector(x,y,z),{w,d,h},c);
+        };
+        auto Disc=[&](FVector p,double diameter,double depth,FLinearColor c){
+            auto* M=Box(T,S.At+p,{diameter,diameter,depth},c,true);
+            M->SetRelativeRotation(FRotator(0,0,90));return M;
+        };
+        auto Sign=[&](FVector p,float size,const TCHAR* words){
+            auto* Text=NewObject<UTextRenderComponent>(T);
+            Text->SetupAttachment(T->GetRootComponent());Text->SetRelativeLocation(S.At+p);
+            Text->SetRelativeRotation(FRotator(0,-90,0));Text->SetHorizontalAlignment(EHTA_Center);
+            Text->SetVerticalAlignment(EVRTA_TextCenter);Text->SetTextRenderColor(FColor(255,231,159));
+            Text->SetWorldSize(size);Text->SetText(FText::FromString(words));
+            Text->SetCollisionEnabled(ECollisionEnabled::NoCollision);Text->ComponentTags.Add(TEXT("SlotBank"));Text->RegisterComponent();return Text;
+        };
+        Panel(0,0,-8,66,42,164,Cabinet);
+        Panel(0,-22,32,64,3,70,Brass);Panel(0,-24,32,62,2,68,Enamel);
+        Panel(0,-25,34,55,1,35,Gold);Panel(0,-25.6,34,53,.6,33,Screen);
+        Panel(0,-25.4,58,46,.8,10,Gold);Panel(0,-26,58,45,.6,9,Screen);
+        Sign({0,-26.6,58},5.8f,Title(i));
+        for(int side:{-1,1}){
+            for(int k=0;k<3;k++){
+                Panel(side*(29+k*1.5),-25.7,33,.74,1.6,63-k*4,k==1?Gold:Brass);
+                Panel(side*(24+k*1.4),-26,58,.82,1,8-k*2,Gold);
+                Panel(side*(10+k*4),-22,-34,1,2,43-k*6,Brass);
             }
+            for(int k=0;k<7;k++)Disc({side*28.,-26.4,19.+5*k},1.15,.6,k==3?Gold:Ivory);
+            Panel(side*26.3,-26.4,34,1.65,.3,1.65,Gold)->SetRelativeRotation(FRotator(45,0,0));
+        }
+        for(int k=0;k<3;k++)Panel(0,-22,67+k*2,59-10*k,5,1.2,k==1?Enamel:Brass);
+        for(int k=-4;k<=4;k++)Panel(k*2.3,-25,68,.95,1,11-FMath::Abs(k)*1.5,Gold)->SetRelativeRotation(FRotator(k*8,0,0));
+        Panel(0,-24,8,61,7,17,Cabinet);Panel(0,-27.6,16,62,1,1,Gold);
+        Panel(0,-27.6,0,62,1,1,Brass);Panel(-10,-27.7,8,32,.7,10,Brass);Panel(-10,-28.2,8,31,.6,9,Screen);
+        S.Meter=Sign({-10,-28.8,8},4.1f,TEXT("READY"));
+        Disc({17,-28,8},15,1,Gold);Disc({17,-29,8},13.5,1,Screen);
+        S.Cap=Disc({17,-30,8},12,2,Enamel);Sign(Button+FVector(0,-.18,0),3.65f,TEXT("SPIN"));
+        S.Grid.Make(T,S.At+FVector(0,-26.1,34),Art);
+        for(int r=0;r<(S.Kind?2:4);r++)S.Trace[r]=Panel(0,-26.35,34,1,.1,.2,FLinearColor(1,.025,.055));
+        if(i>=2&&i<=5){
+            Panel(0,-32,109,80,6,50,Brass);Panel(0,-36,109,77,3,47,Enamel);
+            Panel(0,-37.8,109,73,1,44,Screen);S.Top.Make(T,S.At+FVector(0,-38.6,109),Art);
         }
         auto* Lamp=NewObject<UPointLightComponent>(T);
         Lamp->SetupAttachment(T->GetRootComponent());
-        Lamp->SetRelativeLocation(S.At+FVector(0,-30,36));
+        Lamp->SetRelativeLocation(S.At+FVector(0,-55,42));
         Lamp->SetIntensity(0);
         Lamp->SetAttenuationRadius(90);
         Lamp->SetLightColor(FLinearColor(1,.72,.3));
@@ -170,7 +204,7 @@ void Build(AActor* T){
     }
     for(int i=0;i<Machines;i++) if(i==0){
         for(int Reel=0;Reel<5;Reel++) Bank[0].Stop[Reel]=int(Slots::Mix(Bank[0].Rng)%Slots::Lights::Stops);
-        Paint(Bank[0]);
+        Bank[0].Dirty=true;Paint(Bank[0]);
     }
     for(int i=0;i<3;i++){
         Walker[i]=People::Spawn(T,FVector::ZeroVector,0,100+i);
@@ -198,12 +232,20 @@ bool Spin(int Machine,float& Dollars,int LineCents,FString& Call){
     int Target[5];
     for(int i=0;i<Reels;i++) Target[i]=int(Slots::Mix(S.Rng)%Stops);
     int Units=0;
-    if(S.Kind) Units=Slots::Bells::Evaluate(Target).Units;
-    else { auto R=Slots::Lights::Evaluate(Target); Units=R.Units; }
+    S.NWins=0;S.Flash=0;S.Dirty=true;
+    if(S.Kind){
+        Units=Slots::Bells::Evaluate(Target).Units;
+        if(Units)S.Wins[S.NWins++]=0;
+    }else{
+        auto R=Slots::Lights::Evaluate(Target);Units=R.Units;
+        for(int n=0;n<Slots::Lights::Lines;n++)if(R.LineWin[n])S.Wins[S.NWins++]=n;
+        if(Slots::Lights::ScatterPay[R.Scatters])S.Wins[S.NWins++]=9;
+    }
     S.Win=Units*LineCents;
     for(int i=0;i<Reels;i++){
         S.From[i]=float(S.Stop[i]);
         S.To[i]=float(Target[i]+Stops);
+        if(S.To[i]-S.From[i]<12)S.To[i]+=Stops;
         S.Stop[i]=Target[i];
     }
     S.Spin=1.f;
@@ -216,6 +258,7 @@ Pulse Tick(float Dt,int PlayerAt){
     for(int i=0;i<Machines;i++){
         auto& S=Bank[i];
         if(S.Spin>0){
+            S.Dirty=true;
             S.Spin=FMath::Max(0.f,S.Spin-Dt/1.35f);
             if(S.Spin==0.f){
                 if(S.Mine){
@@ -234,8 +277,9 @@ Pulse Tick(float Dt,int PlayerAt){
                 if(Spin(i,S.Wallet,Line,Ignored)) S.Mine=false;
             }
         }
+        if(S.Spin<=0)S.Flash+=Dt;
         Paint(S);
-        if(S.Lamp.IsValid()) S.Lamp->SetIntensity(S.Spin>0?400.f:(S.Win>S.Stake && S.Cool>1.f?1800.f:40.f));
+        if(S.Lamp.IsValid()) S.Lamp->SetIntensity(S.Spin>0?180.f:(S.Win>0 && S.Flash<1.6f?280.f+120.f*FMath::Sin(S.Flash*14.f):110.f));
         if(S.Body.IsValid()){
             S.Body->SetVisibility(i!=PlayerAt,true);
             const float Lean=S.Spin>0?5.f:FMath::Sin(Age*1.3f+i)*1.4f;
@@ -244,6 +288,7 @@ Pulse Tick(float Dt,int PlayerAt){
     }
     Age+=Dt;
     for(int i=0;i<3;i++) if(Walker[i].IsValid()){
+        Walker[i]->SetVisibility(PlayerAt<0,true);
         // Stadium-shaped aisle between the history board, service ledges and columns.
         constexpr double R=48.,L=208.,Arc=PI*R,Loop=2*(L+Arc);
         const double Distance=Age*72.+i*Loop/3.;

@@ -193,12 +193,11 @@ void Build(ACrapsTableActor* T)
 void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
 {
     auto* T=S.TableActor; if(!T) return;
-    TArray<UStaticMeshComponent*> Parts; T->GetComponents(Parts);
+    TArray<USceneComponent*> Parts; T->GetComponents(Parts);
     for(auto* M:Parts) if(M->ComponentHasTag(TEXT("LiveChip"))) M->DestroyComponent();
-    TMap<Z,float> Amounts;
-    for(const auto& Bet:S.ActiveBets) Amounts.FindOrAdd(Bet.Zone)+=Bet.Amount;
+    TMap<Z,TArray<float>> Amounts;
+    for(const auto& Bet:S.ActiveBets) Amounts.FindOrAdd(Bet.Zone).Add(Bet.Amount);
     for(const auto& Pair:Amounts){
-        const float Amount=Pair.Value;
         Z Target=Pair.Key; const bool Travel=Target>=Z::ComeOn4 && Target<=Z::DontComeOn10;
         if(Travel) Target=Z(int(Z::Place4)+(int(Target)-int(Z::ComeOn4))%6);
         const int* Choice=Preferred.Find(Travel?(Pair.Key<=Z::ComeOn10?Z::Come:Z::DontCome):Pair.Key);
@@ -207,17 +206,24 @@ void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
         });
         if(!Layout().IsValidIndex(Index)) continue;
         const auto& Slot=Layout()[Index];
-        const auto Color=Amount>=100?FLinearColor(.025,.021,.05):Amount>=25?FLinearColor(.02,.24,.83):FLinearColor(.84,.025,.038);
-        const int Count=FMath::Clamp(FMath::CeilToInt(Amount/10.f),1,6);
-        for(int n=0;n<Count;n++){
-            const FVector P(Slot.X-Slot.W*.5+3,Slot.Y+(Travel?(Pair.Key<=Z::ComeOn10?6:-6):0),.47+n*.9);
-            auto* Chip=Part(T,P,{4.8,4.8,.78},Color,true); Chip->ComponentTags.Add(TEXT("LiveChip"));
-            auto* Ring=Part(T,P+FVector(0,0,.32),{2.3,2.3,.1},FLinearColor(.94,.78,.46),true); Ring->ComponentTags.Add(TEXT("LiveChip"));
-            for(int s=0;s<6;s++){
-                const float A=s/6.f*2.f*PI;
-                auto* Spot=Part(T,P+FVector(FMath::Cos(A)*2.05f,FMath::Sin(A)*2.05f,0),{.5,.85,.62},FLinearColor(.95,.9,.72));
-                Spot->ComponentTags.Add(TEXT("LiveChip"));
+        const FLinearColor Ivory(.97,.91,.73),Gold(.86,.53,.13),Ink(.019,.009,.035);
+        for(int n=0;n<Pair.Value.Num();n++){
+            const float Value=Pair.Value[n];
+            const auto Color=Value>=500?FLinearColor(.33,.025,.68):Value>=100?Ink:Value>=25?FLinearColor(.012,.34,.114):Value>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027);
+            const FVector P(Slot.X-Slot.W*.5+3,Slot.Y+(Travel?(Pair.Key<=Z::ComeOn10?6:-6):0),.39+n*.72);
+            auto Piece=[&](FVector Offset,FVector Size,FLinearColor C,bool Round=true){
+                auto* M=Part(T,P+Offset,Size,C,Round);M->ComponentTags.Add(TEXT("LiveChip"));return M;
+            };
+            Piece({0,0,0},{4.82,4.82,.62},Color);Piece({0,0,.30},{4.7,4.7,.08},Color);
+            for(int j=0;j<8;j++){
+                const double Angle=j*45.+n*11.,A=FMath::DegreesToRadians(Angle);
+                Piece({2.095*cos(A),2.095*sin(A),0},{.62,.65,.69},j%2?Ivory:Gold,false)->SetRelativeRotation(FRotator(0,Angle,0));
             }
+            if(n+1<Pair.Value.Num())continue;
+            Piece({0,0,.35},{3.45,3.45,.035},Gold);Piece({0,0,.375},{3.24,3.24,.03},Ink);Piece({0,0,.4},{2.96,2.96,.03},Ivory);
+            const FString Text=FString::Printf(TEXT("$%.0f"),Value);
+            auto* Face=Stamp(T,P+FVector(0,0,.44),*Text,Value>=100?.91f:1.14f,FColor(28,10,42));
+            Face->ComponentTags.Add(TEXT("LiveChip"));
         }
     }
 }

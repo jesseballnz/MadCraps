@@ -22,6 +22,12 @@ int main(){
         const int Result=Wheel::Order[i];
         back += 1+Wheel::Profit(Wheel::Red,0,Result);
     }
+    for(int k=0;k<3;k++) for(int n=0;n<38;n++){
+        const bool dozen=n>12*k && n<=12*(k+1);
+        const bool column=n>=1 && n<=36 && n%3==(k+1)%3;
+        if(Wheel::Profit(Wheel::Dozen,k,n)!=(dozen?2:-1)) return 10;
+        if(Wheel::Profit(Wheel::Column,k,n)!=(column?2:-1)) return 11;
+    }
     if(back!=36) return 7;
     if(Wheel::Profit(Wheel::Straight,17,17)!=35) return 8;
     if(Wheel::Profit(Wheel::Straight,37,0)!=-1) return 9;

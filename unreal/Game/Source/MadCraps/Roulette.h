@@ -27,7 +27,7 @@ inline int Profit(Kind Bet, int Pick, int Result){
     case Even: return Result%2==0?1:-1;
     case Low: return Result<=18?1:-1;
     case High: return Result>=19?1:-1;
-    case Dozen: return Result/12==Pick?2:-1;
+    case Dozen: return (Result-1)/12==Pick?2:-1;
     case Column: return (Result-1)%3==Pick?2:-1;
     default: return -1;
     }

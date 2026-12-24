@@ -12,7 +12,7 @@
 #include "Math/RotationMatrix.h"
 namespace House {
 static int Where=-1, Kind=0, Phase=0, Pocket=0, Straight=17, BetKind=Wheel::Red;
-static float Stake=10, Pot=0, Mine=0, Spin=0, Ball=0, OppStack[3]={820,640,910};
+static float Stake=10, Pot=0, Mine=0, Spin=0, OppStack[3]={820,640,910};
 static bool Live[3]={true,true,true}, Hold[5]={};
 static Cards::Card Hole[4][4], Board[5], Draw[4][5];
 static int Drawn[4]={}, Streets=0;
@@ -25,8 +25,53 @@ static constexpr float EntryHold=.85f, EntryMove=1.35f;
 static float EntryTime=EntryHold+EntryMove;
 static TWeakObjectPtr<USceneComponent> WheelHead;
 static FVector WheelCenter;
-static float SpinYaw=0;
-static constexpr float PocketRadius=38.f, TrackRadius=48.5f, WheelRest=-PI/2.f;
+static constexpr float Duration=4.8f, PrintZ=64.2f;
+static float StartYaw=0, Travel=0;
+struct BetSpot { FVector Center; float W,H; int Type,Index; };
+static TArray<BetSpot> Spots;
+static TWeakObjectPtr<USceneComponent> Marker;
+static TWeakObjectPtr<UTextRenderComponent> MarkerValue;
+static TWeakObjectPtr<UStaticMeshComponent> TokenBody;
+static int Group=0;
+static bool Selected=true;
+void ClearPick(){
+    if(Spin>0)return;
+    Selected=false;
+    if(Marker.IsValid())Marker->SetVisibility(false,true);
+}
+static int Choice(){ return BetKind==Wheel::Straight?Straight:BetKind>=Wheel::Dozen?Group:0; }
+static void Mark(){
+    if(!Marker.IsValid()) return;
+    Selected=true;Marker->SetVisibility(true,true);
+    if(TokenBody.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(TokenBody->GetMaterial(0)))
+        Mat->SetVectorParameterValue(TEXT("Color"),Stake>=500?FLinearColor(.33,.025,.68):Stake>=100?FLinearColor(.019,.009,.035):Stake>=25?FLinearColor(.012,.34,.114):Stake>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027));
+    for(const auto& B:Spots) if(B.Type==BetKind && B.Index==Choice()){
+        Marker->SetRelativeLocation(B.Center+FVector(0,-B.H*.29,.16));
+        if(MarkerValue.IsValid()) MarkerValue->SetText(FText::FromString(FString::Printf(TEXT("%.0f"),Stake)));
+        break;
+    }
+}
+float SpinLeft(){ return Spin; }
+bool Pick(FVector Origin,FVector Direction,float Chip){
+    if(Where!=1 || Spin>0 || !Marker.IsValid()) return false;
+    const auto& World=Marker->GetAttachParent()->GetComponentTransform();
+    Origin=World.InverseTransformPosition(Origin);
+    Direction=World.InverseTransformVector(Direction);
+    if(Direction.Z>=-1.e-6) return false;
+    const double T=(PrintZ-Origin.Z)/Direction.Z;
+    if(T<0) return false;
+    const FVector P=Origin+Direction*T;
+    for(const auto& B:Spots){
+        if(FMath::Abs(P.X-B.Center.X)>B.W*.5 || FMath::Abs(P.Y-B.Center.Y)>B.H*.5) continue;
+        BetKind=B.Type;
+        if(B.Type==Wheel::Straight) Straight=B.Index;
+        if(B.Type>=Wheel::Dozen) Group=B.Index;
+        Stake=FMath::Clamp(Chip,5.f,500.f);
+        Mark(); return true;
+    }
+    return false;
+}
+static constexpr float PocketRadius=36.f, TrackRadius=48.5f, WheelRest=-PI/2.f;
 static int CrapsHist[12]={}, WheelHist[16]={}, CrapsN=0, WheelN=0;
 static FVector PokerAt(-560,-10,0), WheelAt(560,-10,0);
 static uint64_t Next(){ return Wheel::Mix(Rng); }
@@ -213,55 +258,79 @@ void Build(AActor* Root){
     Box(Root,Table+FVector(0,-142,11),{170,10,3},FLinearColor(.08,.025,.02));
     for(const FVector Corner: {FVector(78,128,-30),FVector(-78,128,-30),FVector(78,-128,-30),FVector(-78,-128,-30)})
         Box(Root,Table+Corner,{7,7,46},FLinearColor(.18,.05,.02),true);
-    const float FeltZ=Table.Z+6.05f;
-    auto Rule=[&](FVector P,FVector Size){ Box(Root,P,Size,FLinearColor(.86,.68,.28)); };
-    auto Label=[&](FVector P,const FString& Text,float Size,FColor Color){ Ink(Root,P,Up,Text,Size,Color); };
-    const float AX=WheelAt.X, ZeroY=WheelAt.Y-10.f, Row0=WheelAt.Y-20.f, Pitch=6.5f;
-    const float ColX[3]={AX+18.f,AX,AX-18.f};
-    const float GridTop=ZeroY+5.4f, GridBot=Row0-15.6f*Pitch;
-    for(int c=0;c<4;c++) Rule(FVector(AX+27.f-c*18.f,(GridTop+GridBot)*.5f,FeltZ),{.45,GridTop-GridBot,.28});
-    Rule(FVector(AX,ZeroY+5.4f,FeltZ),{54,.42,.28});
-    Rule(FVector(AX,ZeroY-5.4f,FeltZ),{54,.42,.28});
-    Rule(FVector(AX,ZeroY,FeltZ),{.45,10.8,.28});
-    Box(Root,FVector(AX+9,ZeroY,FeltZ-.15f),{17.2,10.2,.4},FLinearColor(.05,.5,.18));
-    Box(Root,FVector(AX-9,ZeroY,FeltZ-.15f),{17.2,10.2,.4},FLinearColor(.05,.5,.18));
-    Label(FVector(AX+9,ZeroY,FeltZ+.35f),TEXT("0"),4.6f,FColor::White);
-    Label(FVector(AX-9,ZeroY,FeltZ+.35f),TEXT("00"),4.1f,FColor::White);
-    for(int i=0;i<12;i++){
-        const float Y=Row0-i*Pitch;
-        Rule(FVector(AX,Y+Pitch*.5f,FeltZ),{54,.42,.28});
-        for(int c=0;c<3;c++){
-            const int Value=i*3+c+1;
-            Label(FVector(ColX[c],Y,FeltZ+.4f),FString::FromInt(Value),4.4f,Wheel::IsRed(Value)?FColor(198,24,28):FColor(18,14,16));
+    // Continuous gold keyline beneath the printed enamel fields.
+    Spots.Reset();
+    const FColor Cream(255,246,214), Gold(255,212,124);
+    auto Print=[&](double X,double Y,const FString& Text,float Size,FColor Color){
+        return Ink(Root,{X,Y,PrintZ+.13},Up,Text,Size,Color);
+    };
+    auto Field=[&](float X,float Y,float W,float H,int Type,int Index,const FString& Text,float Size,FLinearColor Tint){
+        Spots.Add(BetSpot{FVector(X,Y,PrintZ),W,H,Type,Index});
+        Box(Root,{X,Y,64.12},{W-.45,H-.45,.16},Tint)->SetCastShadow(false);
+        Print(X,Y+H*.095,Text,Size,Cream);
+    };
+    Box(Root,{560,-77,63.98},{155,101,.12},Brass);
+    Box(Root,{560,-77,63.92},{157,103,.04},Felt);
+    for(int c=0;c<3;c++){
+        const float Y=-82+22*c;
+        for(int i=0;i<12;i++){
+            const int N=3*i+c+1;
+            Field(499.5f+i*11,Y,11,22,Wheel::Straight,N,FString::FromInt(N),7.6f,Wheel::IsRed(N)?RedFelt:BlackFelt);
+        }
+        Field(631.5f,Y,11,22,Wheel::Column,c,TEXT("2:1"),5.6f,Felt);
+        Field(516+44*c,-101,44,16,Wheel::Dozen,c,FString::Printf(TEXT("%d - %d"),1+12*c,12+12*c),6.5f,Pad);
+    }
+    Field(488.5,-43.5,11,33,Wheel::Straight,37,TEXT("00"),7.5f,ZeroGreen);
+    Field(488.5,-76.5,11,33,Wheel::Straight,0,TEXT("0"),8,ZeroGreen);
+    const int Types[]={Wheel::Low,Wheel::Even,Wheel::Red,Wheel::Black,Wheel::Odd,Wheel::High};
+    const TCHAR* Words[]={TEXT("1-18"),TEXT("EVEN"),TEXT("RED"),TEXT("BLACK"),TEXT("ODD"),TEXT("19-36")};
+    for(int i=0;i<6;i++) Field(505+i*22,-118,22,18,Types[i],0,Words[i],i==3?5.1f:5.8f,i==2?RedFelt:i==3?BlackFelt:Felt);
+    for(int X:{488,632}){
+        Box(Root,{double(X),-110,64.11},{10.55,33.55,.14},Felt);
+        for(int Y:{-118,-102}) Box(Root,{double(X),double(Y),64.22},{4,4,.1},Brass)->SetRelativeRotation(FRotator(0,45,0));
+    }
+    Print(560,-17,TEXT("A M E R I C A N    R O U L E T T E"),5.4f,Gold);
+    for(int Side:{-1,1}){
+        const double X=560+Side*81;
+        Box(Root,{X,-31,64.05},{.65,264,.24},Brass);
+        Box(Root,{560+Side*89.,-34,68.7},{10,286,4},Cloth);
+        Box(Root,{560+Side*89.,-34,70.78},{.5,280,.18},Brass);
+        for(int j=-5;j<=5;j++) Box(Root,{X,-34.+j*24,64.3},{2,2,.22},Brass)->SetRelativeRotation(FRotator(0,45,0));
+    }
+    auto* Token=NewObject<USceneComponent>(Root);
+    Token->SetupAttachment(Root->GetRootComponent()); Token->RegisterComponent(); Marker=Token;
+    const FLinearColor Ivory(.98,.9,.67), Blue(.025,.14,.75);
+    auto Check=[&](USceneComponent* Parent,FVector P,FLinearColor Tint){
+        auto Part=[&](FVector Offset,FVector Size,FLinearColor Color,bool Round=true){
+            auto* M=Box(Root,P+Offset,Size,Color,Round);
+            if(Parent) M->AttachToComponent(Parent,FAttachmentTransformRules::KeepRelativeTransform);
+            return M;
+        };
+        auto* Body=Part({0,0,.46},{6.4,6.4,.92},Tint);if(Parent)TokenBody=Body;
+        for(int i=0;i<8;i++){
+            const double A=i*PI/4;
+            Part({2.79*FMath::Cos(A),2.79*FMath::Sin(A),.49},{.82,1.02,.94},Ivory,false)->SetRelativeRotation(FRotator(0,i*45,0));
+        }
+        Part({0,0,.97},{4.55,4.55,.11},Brass);
+        Part({0,0,1.08},{4,4,.12},Parent?BlackFelt:Ivory);
+    };
+    Check(Token,FVector::ZeroVector,Blue);
+    MarkerValue=InkOn(Root,Token,{0,0,1.21},Up,TEXT(""),2.1f,Cream);
+    Mark();
+    for(int Side:{-1,1}){
+        const double X=560+Side*69.;
+        Box(Root,{X,52,64.4},{17,62,1},Wood);
+        Box(Root,{X,52,65},{15,60,.3},BlackFelt);
+        for(int i=0;i<6;i++){
+            const FVector P(X,29.5+9*i,65.15);
+            const int Count=3+(i*5+Side)%7;
+            for(int j=0;j<Count;j++) Box(Root,P+FVector(0,0,.42+j*.88),{6.35,6.35,.84},Denom[i%5],true);
+            Check(nullptr,P+FVector(0,0,Count*.88),Denom[i%5]);
         }
     }
-    Rule(FVector(AX,Row0-11.5f*Pitch,FeltZ),{54,.42,.28});
-    const float ColBetY=Row0-12.15f*Pitch;
-    for(int c=0;c<3;c++) Label(FVector(ColX[c],ColBetY,FeltZ+.35f),TEXT("2 TO 1"),2.5f,FColor(232,196,120));
-    Rule(FVector(AX,ColBetY-4.2f,FeltZ),{54,.42,.28});
-    const float DozenY=ColBetY-8.6f;
-    const TCHAR* Dozens[]={TEXT("1st 12"),TEXT("2nd 12"),TEXT("3rd 12")};
-    for(int c=0;c<3;c++) Label(FVector(ColX[c],DozenY,FeltZ+.35f),Dozens[c],3.1f,FColor(244,220,160));
-    Rule(FVector(AX,DozenY-4.6f,FeltZ),{54,.42,.28});
-    const float OutY=DozenY-9.4f;
-    const TCHAR* Outside[]={TEXT("1-18"),TEXT("EVEN"),TEXT("RED"),TEXT("BLACK"),TEXT("ODD"),TEXT("19-36")};
-    for(int c=0;c<6;c++){
-        const float X=AX+22.5f-c*9.f;
-        if(c==2) Box(Root,FVector(X,OutY,FeltZ-.1f),{8.2,8.2,.3},RedFelt);
-        if(c==3) Box(Root,FVector(X,OutY,FeltZ-.1f),{8.2,8.2,.3},BlackFelt);
-        Label(FVector(X,OutY,FeltZ+.4f),Outside[c],c==2||c==3?2.3f:2.5f,c==3?FColor::White:c==2?FColor::White:FColor(244,220,160));
-    }
-    Rule(FVector(AX,OutY+4.6f,FeltZ),{54,.42,.28});
-    Rule(FVector(AX,OutY-4.6f,FeltZ),{54,.42,.28});
-    for(int c=0;c<7;c++) Rule(FVector(AX+27.f-c*9.f,OutY,FeltZ),{.42,8.4,.28});
-    const FLinearColor Checks[]={{.92,.9,.84},{.72,.08,.07},{.08,.32,.14},{.08,.12,.55},{.04,.04,.05},{.42,.08,.55}};
-    for(int i=0;i<8;i++){
-        const FVector Stack=FVector(AX+(i<4?-58.f:58.f), ZeroY-8- (i%4)*28.f, FeltZ+1.6f);
-        Box(Root,Stack,{4.2,4.2,2.4},Checks[i%6],true);
-        Box(Root,Stack+FVector(0,0,1.5f),{4.2,4.2,1.1},Checks[(i+2)%6],true);
-    }
-    Box(Root,FVector(ColX[1],Row0-5*Pitch,FeltZ+1.1f),{3.6,3.6,1.3},FLinearColor(.93,.91,.86),true);
-    Box(Root,FVector(AX+22.5f-2*9.f,OutY,FeltZ+1.1f),{3.8,3.8,1.3},RedFelt,true);
+    People::Spawn(Root,{672,55,5},-90,100)->SetRelativeScale3D(FVector(.86));
+    People::Spawn(Root,{446,-78,-18},90,1)->SetRelativeScale3D(FVector(.88));
+    People::Spawn(Root,{674,-145,-18},-90,2)->SetRelativeScale3D(FVector(.88));
 
     WheelCenter=WheelAt+FVector(0,62,67);
     auto* Head=NewObject<USceneComponent>(Root);
@@ -286,12 +355,13 @@ void Build(AActor* Root){
     const TCHAR* Sphere=TEXT("/Engine/BasicShapes/Sphere.Sphere");
     const TCHAR* Cone=TEXT("/Engine/BasicShapes/Cone.Cone");
     auto* RootComp=Root->GetRootComponent();
-    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,-1),FRotator::ZeroRotator,{104,104,3},FLinearColor(.18,.06,.025));
-    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,.4),FRotator::ZeroRotator,{78,78,1.6},FLinearColor(.10,.035,.02));
+    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,-1.4),FRotator::ZeroRotator,{104,104,3.4},FLinearColor(.18,.06,.025));
+    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,.4),FRotator::ZeroRotator,{94,94,.55},FLinearColor(.10,.035,.02));
     for(int i=0;i<64;i++){
         const float A=i/64.f*2.f*PI;
-        const FVector P=WheelCenter+FVector(FMath::Cos(A)*54.f,FMath::Sin(A)*54.f,5.f);
-        Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{7.2,6.0,12},Rim);
+        const FVector P=WheelCenter+FVector(FMath::Cos(A)*54.f,FMath::Sin(A)*54.f,2.5f);
+        Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{7.2,5.65,10},Rim);
+        Piece(RootComp,Cube,P+FVector(0,0,5.1),FRotator(0,FMath::RadiansToDegrees(A),0),{1.15,5.35,.25},Brass);
     }
     for(int i=0;i<48;i++){
         const float A=i/48.f*2.f*PI;
@@ -303,42 +373,45 @@ void Build(AActor* Root){
         const FVector P=WheelCenter+FVector(FMath::Cos(A)*48.2f,FMath::Sin(A)*48.2f,4.3f);
         Piece(RootComp,Cube,P,FRotator(18,FMath::RadiansToDegrees(A)+45.f,0),{3.4,1.5,1.2},Brass);
     }
-    Piece(Head,Cyl,FVector(0,0,1.4f),FRotator::ZeroRotator,{22,22,1.1},Brass);
-    Piece(Head,Cone,FVector(0,0,4.2f),FRotator::ZeroRotator,{16,16,6.5},FLinearColor(.72,.5,.16));
-    Piece(Head,Cyl,FVector(0,0,7.6f),FRotator::ZeroRotator,{2.6,2.6,1.6},FLinearColor(.93,.78,.42));
-    Piece(Head,Sphere,FVector(0,0,8.6f),FRotator::ZeroRotator,{1.8,1.8,1.8},FLinearColor(.95,.82,.46));
+    Piece(Head,Cyl,{0,0,1},FRotator::ZeroRotator,{66,66,.75},Brass);
+    Piece(Head,Cyl,{0,0,1.5},FRotator::ZeroRotator,{64,64,.55},Wood);
+    Piece(Head,Cyl,{0,0,1.9},FRotator::ZeroRotator,{55,55,.4},Brass);
+    Piece(Head,Cyl,{0,0,2.2},FRotator::ZeroRotator,{53.5,53.5,.4},Rim);
+    Piece(Head,Cyl,{0,0,2.5},FRotator::ZeroRotator,{31,31,.4},Wood);
+    for(int i=0;i<4;i++){
+        const double A=PI*i*.5;
+        Piece(Head,Cube,{8*FMath::Cos(A),8*FMath::Sin(A),9},FRotator(0,90*i,0),{16,1.1,1.1},Brass);
+        Piece(Head,Sphere,{16*FMath::Cos(A),16*FMath::Sin(A),9},FRotator::ZeroRotator,{3,3,3},Brass);
+    }
+    Piece(Head,Cyl,FVector(0,0,2.9f),FRotator::ZeroRotator,{22,22,1.1},Brass);
+    Piece(Head,Cone,FVector(0,0,6.4f),FRotator::ZeroRotator,{16,16,6.5},FLinearColor(.72,.5,.16));
+    Piece(Head,Cyl,FVector(0,0,9.6f),FRotator::ZeroRotator,{2.6,2.6,1.6},FLinearColor(.93,.78,.42));
+    Piece(Head,Sphere,FVector(0,0,11.f),FRotator::ZeroRotator,{3.6,3.6,3.6},FLinearColor(.95,.82,.46));
     for(int i=0;i<Wheel::Pockets;i++){
         const float A=i/float(Wheel::Pockets)*2.f*PI;
         const int N=Wheel::Order[i];
         const FLinearColor Tint=Wheel::Green(N)?ZeroGreen:Wheel::IsRed(N)?RedFelt:BlackFelt;
         const FVector Out(FMath::Cos(A),FMath::Sin(A),0);
         const FRotator Yaw(0,FMath::RadiansToDegrees(A),0);
-        Piece(Head,Cube,Out*39.2f+FVector(0,0,.7f),Yaw,{8.2,5.2,1.1},Tint);
-        const float Edge=A+PI/38.f;
-        Piece(Head,Cube,FVector(FMath::Cos(Edge),FMath::Sin(Edge),0)*39.2f+FVector(0,0,1.35f),FRotator(0,FMath::RadiansToDegrees(Edge),0),{7.6,.45,1.8},FLinearColor(.86,.78,.62));
-        auto* Digit=InkOn(Root,Head,Out*39.2f+FVector(0,0,1.4f),FRotator::ZeroRotator,N==37?TEXT("00"):FString::FromInt(N),2.5f,FColor::White);
-        const FQuat Flat=FRotationMatrix::MakeFromZX(Out,FVector::UpVector).ToQuat();
-        Digit->SetRelativeRotation(FQuat(FVector::UpVector,PI/2)*Flat);
+        Piece(Head,Cube,Out*36.f+FVector(0,0,.96),Yaw,{6.2,5.55,.62},Tint);
+        Piece(Head,Cube,Out*42.f+FVector(0,0,1.48),Yaw,{6,6.59,1.6},Tint);
+        const float Edge=A+PI/Wheel::Pockets;
+        Piece(Head,Cube,FVector(FMath::Cos(Edge),FMath::Sin(Edge),0)*39.f+FVector(0,0,1.76),FRotator(0,FMath::RadiansToDegrees(Edge),0),{12,.42,2.1},Brass);
+        InkOn(Root,Head,Out*42.f+FVector(0,0,2.42),FRotationMatrix::MakeFromXZ(FVector::UpVector,-Out).Rotator(),N==37?TEXT("00"):FString::FromInt(N),4.5f,FColor::White);
     }
-    Head->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(WheelRest),0));
-    BallMesh=Piece(RootComp,Sphere,WheelCenter+FVector(0,-PocketRadius,1.8f),FRotator::ZeroRotator,{2.8,2.8,2.8},FLinearColor(.96,.95,.92));
-    const FVector SpinBoard=WheelAt+FVector(64,-96,76);
-    const FRotator FacePlayer(0,-90,0);
-    Box(Root,SpinBoard,{28,3,22},FLinearColor(.01,.01,.014));
-    Box(Root,SpinBoard+FVector(0,-1.6,0),{24,1,16},FLinearColor(.012,.016,.03));
-    Ink(Root,SpinBoard+FVector(0,-2.3,6.2),FacePlayer,TEXT("LAST SPINS"),2.4f,FColor(255,214,120));
+    StartYaw=WheelRest-Pocket*2.f*PI/Wheel::Pockets;
+    Head->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(StartYaw),0));
+    BallMesh=Piece(RootComp,Sphere,WheelCenter+FVector(0,-PocketRadius,3.27),FRotator::ZeroRotator,{4,4,4},FLinearColor(1,.99,.91));
+    Box(Root,{560,-145,64.05},{150,17,.25},Brass);
+    Box(Root,{560,-145,64.23},{149,16,.15},BlackFelt);
+    Ink(Root,{509,-145,64.45},Up,TEXT("LAST SPINS"),5.4f,Gold);
     for(int i=0;i<8;i++){
-        const FVector Cell=SpinBoard+FVector(-10.5f+i*3.f, -2.2f, -1.4f);
-        SpinCell[i]=Box(Root,Cell,{2.6,1.2,3.2},FLinearColor(.02,.015,.018));
-        SpinRead[i]=Ink(Root,Cell+FVector(0,-.8,0),FacePlayer,TEXT(""),1.7f,FColor::White);
+        const FVector Cell(541+i*12,-145,64.4);
+        SpinCell[i]=Box(Root,Cell,{11,12,.16},FLinearColor(.02,.015,.018));
+        SpinRead[i]=Ink(Root,Cell+FVector(0,0,.21),Up,TEXT(""),6.6f,Cream);
     }
-    {
-        const int Seed[]={17,32,0,8,37,21,5,14};
-        for(int i=0;i<8;i++) WheelHist[i]=Seed[i];
-        WheelN=8;
-        RefreshSpins();
-    }
-    Ink(Root,WheelAt+FVector(0,-142,78),FRotator(0,-90,0),TEXT("ROULETTE"),6.4f,FColor(255,214,120));
+    RefreshSpins();
+    Lamp({560,-95,180},FLinearColor(1,.96,.86));
     auto* Glow=NewObject<UPointLightComponent>(Root);
     Glow->SetupAttachment(Root->GetRootComponent());
     Glow->SetRelativeLocation(WheelCenter+FVector(0,-30,55));
@@ -361,7 +434,7 @@ FVector Lens(){
     // Mode adds a fixed eye offset and smooths the actual camera. Move the
     // target back along each viewing axis, lifting slightly to show the room.
     const bool WheelView=Where==1;
-    const FVector Seat=WheelView?WheelAt+FVector(0,-48,66):PokerAt+FVector(0,-10,68);
+    const FVector Seat=WheelView?FVector(560,-77,64.2):PokerAt+FVector(0,-10,68);
     const FVector Pull=WheelView?FVector(0,-234,104):FVector(0,-235,150);
     const double U=FMath::Clamp(double(EntryTime-EntryHold)/EntryMove,0.,1.);
     return Seat+Pull*(1.-U*U*(3.-2.*U));
@@ -369,8 +442,10 @@ FVector Lens(){
 FString Glass(){
     if(Where==1){
         const TCHAR* Names[]={TEXT("straight"),TEXT("red"),TEXT("black"),TEXT("odd"),TEXT("even"),TEXT("low"),TEXT("high"),TEXT("dozen"),TEXT("column")};
-        FString Pick=BetKind==Wheel::Straight?(Straight==37?TEXT("00"):FString::FromInt(Straight)):FString(Names[BetKind]);
-        return FString::Printf(TEXT("%s   $%.0f"),*Pick,Stake);
+        if(!Selected)return TEXT("Select a bet");
+        FString Wager=BetKind==Wheel::Straight?(Straight==37?TEXT("00"):FString::FromInt(Straight)):FString(Names[BetKind]);
+        if(BetKind>=Wheel::Dozen) Wager+=FString::Printf(TEXT(" %d"),Group+1);
+        return FString::Printf(TEXT("%s   $%.0f"),*Wager,Stake);
     }
     const TCHAR* Names[]={TEXT("HOLD'EM"),TEXT("OMAHA"),TEXT("5-CARD DRAW")};
     FString Line=Names[Kind];
@@ -384,20 +459,24 @@ FString Glass(){
 void Tick(float Dt, float& Rack, FString& Note){
     RoomLife+=Dt;
     if(Seated()) EntryTime=FMath::Min(EntryTime+Dt,EntryHold+EntryMove);
-    if(Spin<=0 || !BallMesh.IsValid()) return;
+    if(Spin<=0) return;
     Spin=FMath::Max(0.f,Spin-Dt);
-    Ball+=Dt*(6.f+Spin*26.f);
-    SpinYaw+=Dt*(2.4f+Spin*7.f);
-    const float Yaw=WheelRest+SpinYaw;
+    // Analytic motion: no frame-dependent integration or wrap near the drop.
+    const float U=1.f-Spin/Duration;
+    const float Yaw=StartYaw+Travel*U*(2.f-U);
     if(WheelHead.IsValid()) WheelHead->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(Yaw),0));
-    const float Drop=Spin<=0?1.f:FMath::Clamp(1.f-Spin/.4f,0.f,1.f);
-    const float PocketA=Yaw+Pocket/float(Wheel::Pockets)*2.f*PI;
-    const float A=-Ball+FMath::FindDeltaAngleRadians(-Ball,PocketA)*Drop;
-    const float R=FMath::Lerp(TrackRadius,PocketRadius,Drop);
-    BallMesh->SetRelativeLocation(WheelCenter+FVector(FMath::Cos(A)*R,FMath::Sin(A)*R,FMath::Lerp(5.4f,1.7f,Drop)));
+    const float Lift=FMath::SmoothStep(0.f,.32f,Duration-Spin);
+    const float Drop=1.f-FMath::SmoothStep(.55f,1.55f,Spin);
+    const float Run=Lift*(1.f-Drop);
+    const float A=Yaw+Pocket*2.f*PI/Wheel::Pockets+(8.f*PI+Travel)*FMath::Square(FMath::Max(0.f,(Spin-.55f)/(Duration-.55f)));
+    const float R=FMath::Lerp(PocketRadius,TrackRadius,Run);
+    const float Height=3.27f+3.6f*Run+7.f*Drop*(1.f-Drop)*FMath::Abs(FMath::Sin(Spin*15.f))+2.f*FMath::Sin(Lift*PI);
+    if(BallMesh.IsValid()) BallMesh->SetRelativeLocation(WheelCenter+FVector(FMath::Cos(A)*R,FMath::Sin(A)*R,Height));
     if(Spin<=0){
+        StartYaw=WheelRest-Pocket*2.f*PI/Wheel::Pockets;
         const int Result=Wheel::Order[Pocket];
-        const int Profit=Wheel::Profit(Wheel::Kind(BetKind),Straight,Result);
+        // Roulette.h divides before subtracting one, misclassifying 12, 24 and 36.
+        const int Profit=Wheel::Profit(Wheel::Kind(BetKind),Choice(),Result);
         const float Back=(1+Profit)*Stake;
         if(Back>0) Rack+=Back;
         for(int i=15;i>0;i--) WheelHist[i]=WheelHist[i-1];
@@ -411,14 +490,20 @@ bool Act(int Action, float Chip, float& Rack, FString& Note){
     if(Action==Leave){ Where=-1; return true; }
     if(Where==1){
         if(Spin>0) return true;
+        if(Action==Deal&&!Selected){Note=TEXT("Select a bet first");return true;}
         if(Action==Left||Action==Right) BetKind=(BetKind+(Action==Right?1:8))%9;
-        if(Action==Up||Action==Down) Straight=Action==Up?(Straight==37?0:Straight+1):(Straight==0?37:Straight-1);
+        if(Action==Up||Action==Down){
+            if(BetKind>=Wheel::Dozen) Group=(Group+(Action==Up?1:2))%3;
+            else Straight=(Straight+(Action==Up?1:37))%38;
+        }
         Stake=FMath::Clamp(Chip,5.f,500.f);
+        Mark();
         if(Action==Deal){
             if(Rack<Stake){ Note=TEXT("Rack short for that spin"); return true; }
             Rack-=Stake;
             Pocket=int(Next()%38ull);
-            Spin=2.6f; Ball=0; SpinYaw=0;
+            Travel=4.f*PI+FMath::FindDeltaAngleRadians(StartYaw,WheelRest-Pocket*2.f*PI/Wheel::Pockets);
+            Spin=Duration;
             Note=TEXT("No more bets");
         }
         return true;

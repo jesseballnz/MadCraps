@@ -122,9 +122,9 @@ template<class Builder> void Salons(int Room,Builder& Put){
         }
         Put(Box,Seat,X,412,71,59,4,5);
         for(int j=-3;j<=3;j++) Put(Orb,j%2?Ivory:Glow,X+j*8,408,71,4,4,4);
-        Put(Box,Brass,X,408,4,61,17,3);
-        Put(Box,Ink,X,407,6,59,16,2);
-        for(int j=-2;j<=2;j++) Put(Drum,j==2?Glow:Ice,X+9*j,403,8,5,5,2);
+        Put(Box,Brass,X,408,-7,61,17,3);
+        Put(Box,Ink,X,407,-5,59,16,2);
+        for(int j=-2;j<=2;j++) Put(Drum,j==2?Glow:Ice,X+9*j,403,-3,5,5,2);
     }
 }
 template<class Sink> void Furnish(int Room,Sink Emit){
