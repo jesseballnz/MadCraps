@@ -178,6 +178,13 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool SalonReview=FParse::Param(FCommandLine::Get(),TEXT("SalonReview"));
     const auto Crossed=[&](float At){return FilmClock>=At && FilmClock-Step<At;};
     ResultTime=FMath::Max(0.f,ResultTime-Step);WheelHold=FMath::Max(0.f,WheelHold-Step);
+    const bool FloorTest=FParse::Param(FCommandLine::Get(),TEXT("FloorReview"));
+    if(FloorTest && Crossed(10.f)){
+        const FVector Eye=Mode->TableCamera->GetActorLocation();
+        AtSlots=Floor::CabinetAt(Eye,(FVector(-138,399.4,109)-Eye).GetSafeNormal());
+        UE_LOG(LogTemp,Display,TEXT("Reel pickup %d"),AtSlots);
+    }
+    if(FloorTest && Crossed(19.f))AtSlots=9;
     if(SalonReview && Crossed(.2f)){
         const float Initial=S.PlayerBalance;
         S.PlaceBet(ECrapsBetZone::Field,5);S.PlaceBet(ECrapsBetZone::Field,10);
@@ -245,8 +252,9 @@ void AMadCrapsHUD::Tick(float Dt)
         FVector Goal(0,-57,286); FRotator Aim(-78.73,90,0);
         const bool Flight=Wide && (Elapsed>=0 || Landing>0);
         const bool SeatTest=FParse::Param(FCommandLine::Get(),TEXT("SeatReview"));
-        if(SeatTest){Wide=true;Zoom=FilmClock>8?56.f:0.f;Rail=FilmClock>8?90.f:0.f;}
-        if(SalonReview && FilmClock>16.1){
+        if(FloorTest && FilmClock<7){Goal=FVector(0,55,176);Aim=(FVector(0,242,2)-Goal).Rotation();Fov=98;}
+        else if(SeatTest){Wide=true;Zoom=FilmClock>8?56.f:0.f;Rail=FilmClock>8?90.f:0.f;}
+        if(FloorTest && FilmClock<7){}else if(SalonReview && FilmClock>16.1){
             AtSlots=-1; CleanView=true;
             if(Crossed(16.1f)){
                 S.PlaceBet(ECrapsBetZone::Field,500);Pit::Stack(S,PreferredSpots);
@@ -299,8 +307,8 @@ void AMadCrapsHUD::Tick(float Dt)
             Goal=Seat+FVector(1.7*sin(FilmClock*.58),-24,19);
             Aim=(Seat+FVector(0,60,12)-Goal).Rotation();
             const double Room=1.-FMath::SmoothStep(.8,2.2,double(SlotArrival));
-            Goal=FMath::Lerp(Goal,FVector(0,172,85),Room);
-            Aim=FMath::Lerp(Aim,(FVector(0,438,14)-FVector(0,172,85)).Rotation(),Room);
+            Goal=FMath::Lerp(Goal,FVector(0,172,125),Room);
+            Aim=FMath::Lerp(Aim,(FVector(0,438,52)-FVector(0,172,125)).Rotation(),Room);
             Fov=78.f+5.f*Room-SalonZoom;
         }else if(Wide){
             const float t=FMath::Clamp(FilmClock/4.5f,0.f,1.f);
@@ -372,6 +380,11 @@ void AMadCrapsHUD::Tick(float Dt)
         if(FilmClock>=When && FilmClock-Step<When)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Venue%d.png"),Next),true,false);
         if(FilmClock>17.f)FPlatformMisc::RequestExit(false);
     }
+    if(FloorTest){
+        const float Times[]={2,4,6.8,9.8,12.9,14,15.6,17,18.8,20.9,23.6};
+        for(int i=0;i<11;i++)if(Crossed(Times[i]))FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Visit%d.png"),i),true,false);
+        if(FilmClock>24)FPlatformMisc::RequestExit(false);
+    }
     if(SalonReview){
         auto Shot=[&](float At,const TCHAR* Name){if(Crossed(At))FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,true,false);};
         Shot(1.25,TEXT("Salon.png"));Shot(3.9,TEXT("Betting.png"));Shot(5.45,TEXT("Rotor.png"));Shot(7.4,TEXT("Pocket.png"));Shot(9.4,TEXT("WheelPaid.png"));
@@ -420,7 +433,11 @@ void AMadCrapsHUD::Tick(float Dt)
         else if(Press(EKeys::Five)) House::Act(House::T4,Chip,S.PlayerBalance,Call);
         return;
     }
-    if(Elapsed<0 && Press(EKeys::S)){ AtSlots=AtSlots<0?0:-1; Hover=-1; }
+    if(Elapsed<0 && AtSlots<0 && Hit && Hover<0){
+        const int Cabinet=Floor::CabinetAt(RayOrigin,RayDir);
+        if(Cabinet>=0){AtSlots=Cabinet;CleanView=false;ResultTime=0;return;}
+    }
+    if(Elapsed<0 && Press(EKeys::S)){ AtSlots=AtSlots<0?2:-1; Hover=-1;CleanView=false;ResultTime=0;return; }
     if(AtSlots>=0){
         if(SlotBusy){if(Press(EKeys::Escape))AtSlots=-1;return;}
         if(Press(EKeys::Left)) AtSlots=(AtSlots+Floor::Count()-1)%Floor::Count();
@@ -428,7 +445,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::Escape)) AtSlots=-1;
         if(Press(EKeys::Up)) SlotLine=FMath::Min(500,SlotLine+100);
         if(Press(EKeys::Down)) SlotLine=FMath::Max(100,SlotLine-100);
-        if(AtSlots>=0 && (Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(Hit&&Floor::HitSpin(AtSlots,RayOrigin,RayDir))||(SalonReview && Crossed(13.4f)&&Floor::HitSpin(AtSlots,Mode->TableCamera->GetActorLocation(),(FVector(-305,407,8)-Mode->TableCamera->GetActorLocation()).GetSafeNormal())))){
+        if(AtSlots>=0 && (Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(Hit&&Floor::HitSpin(AtSlots,RayOrigin,RayDir))||(FloorTest&&(Crossed(13.1f)||Crossed(16.f)||Crossed(21.f)))||(SalonReview && Crossed(13.4f)&&Floor::HitSpin(AtSlots,Mode->TableCamera->GetActorLocation(),(FVector(-305,407,8)-Mode->TableCamera->GetActorLocation()).GetSafeNormal())))){
             FString Note;
             if(Floor::Spin(AtSlots,S.PlayerBalance,SlotLine,Note)){SlotBusy=true;Call=Note;}
             else if(!Note.IsEmpty()) Call=Note;
@@ -590,7 +607,7 @@ void AMadCrapsHUD::DrawHUD()
             }
             const int Lines=Slot && AtSlots%2==0?Slots::Lights::Lines:1;
             const FString Title=Slot?FString::Printf(TEXT("%s   /   $%.2f spin"),Floor::Title(AtSlots),SlotLine*Lines/100.f):FString(TEXT("AMERICAN ROULETTE"));
-            Badge(173*K,34*K,315,Title,Gold);
+            Badge(173*K,34*K,315,Slot?FString::Printf(TEXT("#%02d  %s"),AtSlots+1,*Title):Title,Gold);
             Badge(W-125*K,34*K,220,FString::Printf(TEXT("Rack  $%.2f"),S.PlayerBalance),Cream);
             const FString Detail=Slot?FString::Printf(TEXT("%d lines   /   $%.2f per line"),Lines,SlotLine/100.f):House::Glass();
             Badge(W*.5,34*K,370,ResultTime>0?Call:Detail,Mint);

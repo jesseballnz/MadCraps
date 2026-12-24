@@ -9,7 +9,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 namespace Floor {
-static constexpr int Machines=8;
+static constexpr int Machines=14;
 static TWeakObjectPtr<USceneComponent> Root;
 static const FVector Button(17,-31,8);
 struct Seat {
@@ -75,6 +75,21 @@ static int Symbol(const Seat& S,int Reel,float Stop,int Row){
     return S.Kind?Slots::Bells::At(Reel,Index):Slots::Lights::At(Reel,Index);
 }
 int Count(){ return Machines; }
+int CabinetAt(FVector Origin,FVector Direction){
+    if(!Root.IsValid())return -1;
+    const auto& Space=Root->GetComponentTransform();
+    const FVector O=Space.InverseTransformPosition(Origin), D=Space.InverseTransformVector(Direction);
+    if(D.Y<.0001)return -1;
+    for(int i=0;i<Machines;i++){
+        const FVector Local=O-Bank[i].At;
+        for(int k=0;k<=(Bank[i].Top.Face.IsValid()?1:0);k++){
+            const double t=((k?-38.6:-26.1)-Local.Y)/D.Y;
+            const FVector P=Local+t*D;
+            if(t>0&&FMath::Abs(P.X)<(k?40:31)&&FMath::Abs(P.Z-(k?109:35))<(k?25:32))return i;
+        }
+    }
+    return -1;
+}
 const TCHAR* Title(int Machine){ return Bank[FMath::Clamp(Machine,0,Machines-1)].Kind?TEXT("RAIL BELLS"):TEXT("NUGGET LIGHTS"); }
 FVector Lens(int Machine){
     const auto& S=Bank[FMath::Clamp(Machine,0,Machines-1)];
@@ -141,7 +156,7 @@ void Build(AActor* T){
         S.Wallet=380.f+70.f*i;
         S.Cool=0.8f+0.37f*i;
         const float X=(i-3.5f)*92.f;
-        S.At=FVector(X,438,0);
+        S.At=i<8?FVector(X,438,0):FVector((i<11?-1:1)*(466+88*((i-8)%3)),553,0);
         const FLinearColor Enamel=S.Kind?FLinearColor(.24,.008,.035):FLinearColor(.004,.12,.14);
         const FLinearColor Gold(1,.69,.23),Ivory(1,.88,.52);
         auto Panel=[&](double x,double y,double z,double w,double d,double h,FLinearColor c){
@@ -196,15 +211,11 @@ void Build(AActor* T){
         Lamp->ComponentTags.Add(TEXT("SlotBank"));
         Lamp->RegisterComponent();
         S.Lamp=Lamp;
-        if(i!=0){
+        {
             S.Body=People::Spawn(T,S.At+FVector(0,-55,-90),180,i);
         }
         for(int Reel=0;Reel<5;Reel++) S.Stop[Reel]=int(Slots::Mix(S.Rng)%(S.Kind?Slots::Bells::Stops:Slots::Lights::Stops));
         Paint(S);
-    }
-    for(int i=0;i<Machines;i++) if(i==0){
-        for(int Reel=0;Reel<5;Reel++) Bank[0].Stop[Reel]=int(Slots::Mix(Bank[0].Rng)%Slots::Lights::Stops);
-        Bank[0].Dirty=true;Paint(Bank[0]);
     }
     for(int i=0;i<3;i++){
         Walker[i]=People::Spawn(T,FVector::ZeroVector,0,100+i);
@@ -259,7 +270,7 @@ Pulse Tick(float Dt,int PlayerAt){
         auto& S=Bank[i];
         if(S.Spin>0){
             S.Dirty=true;
-            S.Spin=FMath::Max(0.f,S.Spin-Dt/1.35f);
+            S.Spin=FMath::Max(0.f,S.Spin-Dt/2.1f);
             if(S.Spin==0.f){
                 if(S.Mine){
                     Out.PlayerDone=true; Out.WinCents=S.Win; Out.StakeCents=S.Stake;
@@ -267,7 +278,7 @@ Pulse Tick(float Dt,int PlayerAt){
                 }else S.Wallet+=S.Win/100.f;
                 S.Cool=S.Win?1.6f:2.8f+0.2f*i;
             }
-        }else if(i!=PlayerAt && i!=0){
+        }else if(i!=PlayerAt){
             S.Cool-=Dt;
             if(S.Cool<=0.f){
                 const int Line=S.Wallet>80.f?200:100;
@@ -287,18 +298,58 @@ Pulse Tick(float Dt,int PlayerAt){
         }
     }
     Age+=Dt;
-    for(int i=0;i<3;i++) if(Walker[i].IsValid()){
-        Walker[i]->SetVisibility(PlayerAt<0,true);
-        // Stadium-shaped aisle between the history board, service ledges and columns.
-        constexpr double R=48.,L=208.,Arc=PI*R,Loop=2*(L+Arc);
-        const double Distance=Age*72.+i*Loop/3.;
-        double u=FMath::Fmod(Distance,Loop);bool Back=u>=L+Arc;if(Back)u-=L+Arc;
-        const double Angle=FMath::Max(0.,(u-L)/R),Sign=Back?-1.:1.;
-        const double X=u<L?u-L*.5:L*.5+R*sin(Angle);
-        double Phase=Distance*PI/46.;
-        Walker[i]->SetRelativeLocationAndRotation(FVector(Sign*X,224-Sign*R*cos(Angle),-90+.95*(1-cos(2*Phase))),FRotator(0,90+FMath::RadiansToDegrees(Angle)+(Back?180:0),0));
-        for(int j=0;j<2;j++)if(Arms[i][j].IsValid())Arms[i][j]->SetRelativeRotation(FRotator(0,0,(j?-17.:17.)*sin(Phase)));
-        for(int j=0;j<2;j++)if(Legs[i][j].IsValid())Legs[i][j]->SetRelativeRotation(FRotator(0,0,(j?15.:-15.)*sin(Phase)));
+    // Separate destinations for watching the pit, talking, visiting the bar and following reels.
+    struct Stop { double X,Y,Yaw; };
+    static const Stop Places[]={{-142,174,-24},{-67,170,0},{74,173,0},{145,178,25},
+        {-179,221,-90},{179,221,90},{-125,290,180},{-43,314,180},{45,313,180},{130,290,180},
+        {-36,235,90},{36,235,-90}};
+    struct Guest { int Goal; FVector Pos; double Wait,Yaw,Distance=0,Weight=0,Blocked=0; };
+    static Guest Guests[]={{4,{-179,221,0},1.3,-90},{8,{45,313,0},4.6,180},{3,{145,178,0},.5,25}};
+    static FRandomStream Plans(FPlatformTime::Cycles());
+    for(int i=0;i<3;i++)if(Walker[i].IsValid()){
+        auto& G=Guests[i];
+        if(G.Wait>0 && (G.Wait-=Dt)<=0){
+            int Next=-1;
+            for(int attempt=0;attempt<24;attempt++){
+                int k=Plans.RandRange(0,11);
+                if(attempt==0)for(auto& Other:Guests)if(&Other!=&G && Other.Goal>=10)k=21-Other.Goal;
+                if(k==G.Goal)continue;
+                bool Free=true;for(auto& Other:Guests)if(&Other!=&G && Other.Goal==k)Free=false;
+                if(Free){Next=k;break;}
+            }
+            if(Next>=0)G.Goal=Next;else G.Wait=1;
+        }
+        const auto& Goal=Places[G.Goal];
+        const FVector Delta=FVector(Goal.X,Goal.Y,0)-G.Pos;
+        if(Delta.Size()<2 && G.Wait<=0)G.Wait=Plans.FRandRange(3.f,9.f)+(G.Goal>=6?3:0);
+        FVector Dir=Delta.GetSafeNormal();
+        for(auto& Other:Guests)if(&G!=&Other){
+            const FVector Gap=Other.Pos-G.Pos;
+            if(Gap.Size()<92 && (Gap|Dir)>0){
+                const FVector Side(-Dir.Y,Dir.X,0);
+                Dir=(Dir+Side*((Gap|Side)>0?-1.:1.)*(92-Gap.Size())*.046).GetSafeNormal();
+            }
+        }
+        const double Wanted=G.Wait>0?Goal.Yaw+6*sin(Age*.86+i):Dir.Rotation().Yaw+90;
+        const double Turn=FMath::FindDeltaAngleDegrees(G.Yaw,Wanted);
+        G.Yaw+=FMath::Clamp(Turn,-180.*Dt,180.*Dt);
+        double Step=0;
+        if(G.Wait<=0 && FMath::Abs(Turn)<48){
+            FVector To=G.Pos+Dir*FMath::Min(Delta.Size(),(59.+i*9)*Dt);
+            To.X=FMath::Clamp(To.X,-179.,179.);To.Y=FMath::Clamp(To.Y,170.,314.);
+            if(To.Y>257)To.X=FMath::Clamp(To.X,-153.,153.);
+            bool Clear=true;for(auto& Other:Guests)if(&Other!=&G && (Other.Pos-To).Size()<56)Clear=false;
+            if(Clear){Step=(To-G.Pos).Size();G.Pos=To;G.Distance+=Step;}
+        }
+        if(G.Wait>0||Step>.01)G.Blocked=0;else if((G.Blocked+=Dt)>1.6){G.Wait=.35;G.Blocked=0;}
+        G.Weight+=(double(Step>0)-G.Weight)*(1-exp(-12*Dt));
+        const double Phase=G.Distance*PI/46.,Swing=sin(Phase)*G.Weight;
+        Walker[i]->SetRelativeLocationAndRotation(G.Pos+FVector(0,0,-90+.88*(1-cos(2*Phase))*G.Weight),FRotator(0,G.Yaw,0));
+        const double Gesture=G.Wait>0&&G.Goal>=10?26*(1+sin(3*Age+i)):0;
+        for(int j=0;j<2;j++){
+            if(Arms[i][j].IsValid())Arms[i][j]->SetRelativeRotation(FRotator(0,0,(j?-17.:17.)*Swing-(j?Gesture:0)));
+            if(Legs[i][j].IsValid())Legs[i][j]->SetRelativeRotation(FRotator(0,0,(j?15.:-15.)*Swing));
+        }
     }
     return Out;
 }

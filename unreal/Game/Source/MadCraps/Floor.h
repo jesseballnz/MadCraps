@@ -9,6 +9,7 @@ bool HitSpin(int Machine,FVector Origin,FVector Direction);
 bool Spin(int Machine, float& Dollars, int LineCents, FString& Call);
 FVector Lens(int Machine);
 int Count();
+int CabinetAt(FVector Origin,FVector Direction);
 const TCHAR* Title(int Machine);
 FString Glass(int Machine);
 }

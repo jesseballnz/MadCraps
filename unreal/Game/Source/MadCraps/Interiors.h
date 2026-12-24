@@ -133,7 +133,7 @@ template<class Sink> void Furnish(int Room,Sink Emit){
         Emit(Piece{G,C,X,Y,Z,W,D,H,P,A,R});
     };
     Salons(Room,Put);
-    const Finish Accent[]={Honey,Wine,Ivory,Jade};
+
     // Offset banks leave the central sightline open. Two satellite pits
     // overlap the slot aisle in perspective, not in physical space.
     for(int S:{-1,1}){
@@ -159,21 +159,7 @@ template<class Sink> void Furnish(int Room,Sink Emit){
             Put(Box,Room==3?Azure:Brass,FX,FY,-89.81,24,24,.2,0,45);
             Put(Box,Room==2?Wine:Ink,FX,FY,-89.63,21,21,.1,0,45);
         }
-        for(int n=0;n<3;n++){
-            const int PX=S*(466+88*n), PY=553+18*(n%2);
-            Put(Box,Ink,PX,PY,-14,71,55,152);
-            Put(Box,Brass,PX,PY-29,17,65,4,81);
-            Put(Box,n%2?Violet:Azure,PX,PY-32,17,60,3,76);
-            Put(Box,Ink,PX,PY-42,-29,68,32,9);
-            for(int b=-2;b<=2;b++) Put(Drum,b==2?Honey:Ice,PX+b*10,PY-49,-23,6,6,2);
-            for(int b=-1;b<=1;b++){
-                Put(Box,Ivory,PX+17*b,PY-34,15,15,2,25);
-                Put(Orb,b==0?Coral:Jade,PX+17*b,PY-36,15,11,2,13);
-            }
-            Put(Orb,Accent[Room],PX,PY,76,63,16,32);
-            Put(Drum,Brass,PX,PY-101,-61,7,7,56);
-            Put(Drum,Wine,PX,PY-101,-30,41,41,10);
-        }
+
     }
     if(Room==0){
         // Downtown: warm ribbed surround with an aquarium visible across the pit.
