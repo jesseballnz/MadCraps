@@ -847,7 +847,7 @@ void AMadCrapsHUD::DrawHUD()
                 for(int i=0;i<Pit::Layout().Num();++i) if(Felt::Hits(O,D,Pit::Layout()[i])) Hover=i;
             }
         }
-        if(Elapsed<0){
+        if(Elapsed<0 && !SportsBar::Inside()){
             Badge(142*K,38*K,252,FString::Printf(TEXT("%s   /   %s"),Venues[Venue],Dealers[DealerIndex]),Gold);
             Badge(W-167*K,38*K,302,FString::Printf(TEXT("$%.2f     /     $%.0f in play"),S.PlayerBalance,S.GetTotalWagered()),Cream);
             if(Landing>0) Badge(W*.5,H-58*K,440,FString::Printf(TEXT("%d  +  %d     /     %s"),A,B,*Call),Gold);

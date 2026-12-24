@@ -14,7 +14,8 @@ static const FVector Origin(0,-1500,0);          // far from the casino shell, l
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
 static float Yaw=0, Pitch=-4, Clock=0, BoardClock=9;
 static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],Clockwall;
-static TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Screens;
+struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; };
+static TArray<FScreen> Screens;
 static AActor* Owner=nullptr;
 
 static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterialInterface* Mat=nullptr,bool Round=false){
@@ -45,10 +46,10 @@ static void Light(FVector P,FLinearColor C,float Intensity=2600,float Radius=700
     L->RegisterComponent();
 }
 // A television: black bezel plus a screen that shows the live Trackside texture.
-static void TV(FVector P,float W,float H,UMaterialInterface* Emissive){
+static void TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch=1){
     Box(P,{W+6,4,H+6},FLinearColor(.01,.01,.012));
     auto* S=Box(P+FVector(0,-2.6,0),{W,.8,H},FLinearColor::Black,Emissive);
-    if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)){ Screens.Add(D); }
+    if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)){ Screens.Add({D,Ch}); }
 }
 
 // ---------------- Darts: 301 against Rico. Aim marker sways; Space throws. ----------------
@@ -169,23 +170,28 @@ void Build(AActor* Root){
         Box({380,-150+k*140,-50},{70,70,8},Dark,Walnut);
     }
     // Screens: two TVs on the back wall, one big screen, plus the BETMAN race board.
-    TV({-400,436,80},210,118,Emissive);
     TV({400,436,80},210,118,Emissive);
-    TV({0,436,40},400,225,Emissive);
+    TV({-400,436,80},210,118,Emissive,2);
+    // Centre screen: TS1 | TS2 multiview.
+    Box({0,436,40},{410,4,231},FLinearColor(.01,.01,.012));
+    TV({100,435,40},196,220,Emissive,1);
+    TV({-100,435,40},196,220,Emissive,2);
+    Ink({100,430,-76},FRotator(0,-90,0),TEXT("TRACKSIDE 1"),9,FColor(255,210,120));
+    Ink({-100,430,-76},FRotator(0,-90,0),TEXT("TRACKSIDE 2"),9,FColor(255,210,120));
     Box({0,442,-80},{410,10,10},Brass);
     Ink({0,-448,10},FRotator(0,90,0),TEXT(""),1,FColor::White);
     // BETMAN race board: native text, fed by RaceFeed. Information only; no odds.
     Box({0,432,177},{700,3,60},FLinearColor(.01,.02,.03));
-    Head=Ink({-330,424,190},FRotator(0,-90,0),TEXT("BETMAN TV"),16,FColor(255,210,120),true);
-    Sub=Ink({-330,424,166},FRotator(0,-90,0),TEXT(""),11,FColor(240,240,240),true);
-    Cond=Ink({100,424,190},FRotator(0,-90,0),TEXT(""),10,FColor(160,200,255),true);
-    StartT=Ink({100,424,166},FRotator(0,-90,0),TEXT(""),10,FColor(160,255,170),true);
+    Head=Ink({330,424,190},FRotator(0,-90,0),TEXT("BETMAN TV"),16,FColor(255,210,120),true);
+    Sub=Ink({330,424,166},FRotator(0,-90,0),TEXT(""),11,FColor(240,240,240),true);
+    Cond=Ink({-60,424,190},FRotator(0,-90,0),TEXT(""),10,FColor(160,200,255),true);
+    StartT=Ink({-60,424,166},FRotator(0,-90,0),TEXT(""),10,FColor(160,255,170),true);
     Light({0,380,150},FLinearColor(1,.75,.45),3200,900);
     Light({-300,100,120},FLinearColor(1,.62,.3),2400,700);
     Light({300,0,150},FLinearColor(.5,.62,1),1800,800);
     // The race list: runners 1-6 on a second board under the TVs.
     Box({0,432,-52},{700,3,52},FLinearColor(.01,.02,.03));
-    for(int i=0;i<6;i++) Runners[i]=Ink({-330+(i%3)*230,424,-40-(i/3)*22},FRotator(0,-90,0),TEXT(""),9,FColor(235,235,235),true);
+    for(int i=0;i<6;i++) Runners[i]=Ink({330-(i%3)*230,424,-40-(i/3)*22},FRotator(0,-90,0),TEXT(""),9,FColor(235,235,235),true);
     // Neon sign and mounted shirts and pennants along the left wall.
     Box({-536,-20,120},{4,300,50},FLinearColor(.0,.0,.0));
     Ink({-531,-20,120},FRotator(0,0,0),TEXT("SPORTS BAR"),30,FColor(255,70,110));
@@ -253,8 +259,8 @@ void Tick(float Dt){
             }
         }
     }
-    if(bInside&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing()) BarTV::Start(Owner,1); }
-    if(UMediaTexture* Tex=BarTV::Texture()) for(auto& S:Screens) if(S.IsValid()) S->SetTextureParameterValue(TEXT("Texture"),Tex);
+    if(bInside&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing(1)) BarTV::Start(Owner,1); if(!BarTV::Playing(2)) BarTV::Start(Owner,2); }
+    for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch)) S.M->SetTextureParameterValue(TEXT("Texture"),Tex);
     if(BoardClock>=1.f){
         BoardClock=0;
         const auto& B=RaceFeed::Board();
