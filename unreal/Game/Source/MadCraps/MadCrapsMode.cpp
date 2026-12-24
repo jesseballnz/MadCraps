@@ -13,6 +13,9 @@
 #include "Floor.h"
 #include "Slots.h"
 #include "House.h"
+#include "BarTV.h"
+#include "MediaTexture.h"
+#include "MediaPlayer.h"
 #include "PokerGame.h"
 #include "Ticket.h"
 #include "Interiors.h"
@@ -201,6 +204,13 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool SalonReview=FParse::Param(FCommandLine::Get(),TEXT("SalonReview"));
     const auto Crossed=[&](float At){return FilmClock>=At && FilmClock-Step<At;};
     ResultTime=FMath::Max(0.f,ResultTime-Step);WheelHold=FMath::Max(0.f,WheelHold-Step);
+    if(FParse::Param(FCommandLine::Get(),TEXT("TVTest"))){
+        static bool Opened=false; static float Wait=0;
+        if(!Opened){Opened=true;BarTV::Start(this,1);}
+        Wait+=Dt;
+        if(Wait>4&&Wait-Dt<=4)UE_LOG(LogTemp,Display,TEXT("BarTV 4s playing=%d"),BarTV::Playing());
+        if(Wait>12){UE_LOG(LogTemp,Display,TEXT("BarTV 12s playing=%d tex=%d"),BarTV::Playing(),BarTV::Texture()?(int)BarTV::Texture()->GetWidth():-1);FPlatformMisc::RequestExit(false);}
+    }
     const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
     if(PokerReview && Crossed(.3f))House::Toggle(0);
     const bool FloorTest=FParse::Param(FCommandLine::Get(),TEXT("FloorReview"));
@@ -621,7 +631,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool Ready=Press(EKeys::SpaceBar);
     if(!Mode->Shooter && Ready && !S.CurrentPoint){
         bool Line=false; for(const auto& Bx:S.ActiveBets) if(Bx.Zone==ECrapsBetZone::PassLine || Bx.Zone==ECrapsBetZone::DontPass) Line=true;
-        if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");return;}
+        if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");ResultTime=2.5f;return;}
     }
     if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Mode->Cast.Update(0,true); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
     const bool Left=Press(EKeys::LeftMouseButton),Take=Press(EKeys::RightMouseButton);

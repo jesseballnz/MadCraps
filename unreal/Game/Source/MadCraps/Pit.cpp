@@ -289,14 +289,16 @@ void Room(ACrapsTableActor* T,int Index)
     const FLinearColor Onyx(.014,.009,.018),Glass(.74,.83,.88);
     Shape({0,0,-94},{1800,1800,8},F.Carpet);
     Shape({0,0,-55},{183,91,70},Onyx);
-    Shape({0,632,116},{1720,22,420},F.Wall);
-    Shape({0,100,326},{1800,1600,10},F.Wall);
+    const double BackY[]={632,780,700,880}, Ceil[]={336,540,440,380};
+    const double B=BackY[Index], C=Ceil[Index], Mid=(B-300)*.5, Span=B+300;
+    Shape({0,B,(C-94)*.5},{1720,22,C+94},F.Wall);
+    Shape({0,Mid,C},{1800,Span,10},F.Wall);
     for(int s:{-1,1}){
-        Shape(FVector(720*s,0,110),{20,1480,420},F.Wall);
-        Glow(FVector(258*s,259,143),F.Light);
+        Shape(FVector(720*s,Mid,(C-94)*.5),{20,Span,C+94},F.Wall);
+        Glow(FVector(258*s,259,Index==1?260:143),F.Light);
         for(int k=0;k<4;k++) Shape(FVector(s*(160+18*k),100,-89),{2,1250,1},F.Trim);
     }
-    Glow({0,465,160},F.Light);
+    Glow({0,465,Index==1?300:160},F.Light);
     // Batch repeating decor by primitive and finish, not per individual object.
     const FLinearColor Palette[]={
         F.Trim,{.83,.69,.48},{.008,.009,.014},{.23,.01,.035},{.012,.16,.46},
@@ -331,22 +333,12 @@ void Room(ACrapsTableActor* T,int Index)
     if(Index==1) Glow({0,393,116},FLinearColor(1,.54,.42));
     if(Index==2) Glow({0,534,115},FLinearColor(.39,.55,1));
     if(Index==3) Glow({0,388,51},FLinearColor(.04,1,.6));
-    for(int side:{-1,1}) for(int row=0;row<3;row++){
-        const int X=side*(220+row*128);
-        Shape(FVector(X,317,108),{48,48,400},Index==2?Glass:F.Wall,Index!=3);
-        for(int z:{-68,112,263,286}) Shape(FVector(X,317,z),{62,62,9},F.Trim,Index!=3);
-        if(Index==2){ // fluted shafts, stepped capitals
-            for(int k=0;k<12;k++) Shape(FVector(X+24*FMath::Cos(k*PI/6),317+24*FMath::Sin(k*PI/6),102),{4,4,310},F.Wall,true);
-            Shape(FVector(X,317,300),{82,82,18},Glass);
-        }
-        if(Index==0) for(int k:{-1,0,1}) Shape(FVector(X+k*11,291,81),{4,4,238},F.Light);
-    }
     if(Index==3){ // layered marquee and stepped coves
         for(int k=0;k<7;k++){
             Shape(FVector(0,510-k*58,177+k*18),{1280,38,14},Onyx);
             Shape(FVector(0,490-k*58,177+k*18),{1280,3,5},k%2?FLinearColor(.57,.27,.054):F.Light);
         }
-    }else if(Index!=1){
+    }else if(Index==0){
         const int Count=1;
         for(int j=0;j<Count;j++){
             const int X=Count==1?0:(j-1)*248;
@@ -362,13 +354,21 @@ void Room(ACrapsTableActor* T,int Index)
             }
             Glow(FVector(X,246,112),F.Light);
         }
-        if(Index==2) for(int k=0;k<6;k++) Shape(FVector(0,274,310-k*10),FVector(260+54*k,260+54*k,8),k%2?F.Trim:F.Wall,true);
         if(Index==0) for(int k=0;k<9;k++) Shape(FVector(0,611,166+k*12),{1250,9,5},F.Trim);
     }
     const FLinearColor Motif[]={{.62,.08,.04},{.72,.5,.18},{.55,.12,.1},{.08,.28,.16}};
-    for(int x=-7;x<=7;x++) for(int y=-4;y<=3;y++){
-        if(FMath::Abs(x)<3 && y>-1 && y<2) continue;
-        Shape(FVector(x*52.f,-30.f+y*48.f,-89.55f),{18,18,.28},(x+y)%2?Motif[Index]:F.Trim);
+    if(Index==0){
+        for(int x=-7;x<=7;x++) for(int y=-4;y<=3;y++){
+            if(FMath::Abs(x)<3 && y>-1 && y<2) continue;
+            Shape(FVector(x*52.f,-30.f+y*48.f,-89.55f),{18,18,.28},(x+y)%2?Motif[0]:F.Trim);
+        }
+    }else if(Index==1){
+        for(int k=0;k<7;k++) Shape(FVector(0,330,-89.6+k*.04),FVector(780-k*104,780-k*104,.3),k%2?F.Trim:Motif[1],true);
+    }else if(Index==2){
+        for(int x=-9;x<=9;x++) for(int y=-3;y<=12;y++)
+            if((x+y)%2) Shape(FVector(x*80.f,y*80.f,-89.6f),{80,80,.3},FLinearColor(.64,.6,.5));
+    }else{
+        for(int x=-6;x<=6;x++) Shape(FVector(x*104.f,300,-89.6f),{9,1100,.3},x%2?F.Light:F.Trim);
     }
     Shape({0,-170,-89.4},{220,70,.3},F.Trim);
     Shape({0,-170,-89.2},{160,36,.25},Motif[Index]);
