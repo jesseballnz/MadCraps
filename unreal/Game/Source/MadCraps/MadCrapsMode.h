@@ -57,6 +57,9 @@ public:
     TArray<int32> History;
     TArray<TWeakObjectPtr<class UAudioComponent>> Voices;
     void Cue(FString Name,float Level=1.f,bool Dealer=false);
+    void Bed(float Dt,const FString& Want);
+    TWeakObjectPtr<UAudioComponent> BedAudio;
+    FString BedName; float BedFade=0.f; TArray<uint8> BedData; TWeakObjectPtr<class USoundWaveProcedural> BedWave;
     virtual void DrawHUD() override;
     virtual void Tick(float DeltaSeconds) override;
 };

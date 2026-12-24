@@ -80,6 +80,28 @@ void AMadCrapsMode::BetGuests()
     }
     if(Session) Pit::GuestStacks(Session->TableActor,Guests,Session->CurrentPoint,Cast);
 }
+// One looping bed at a time. Recorded ElevenLabs ambience loops seamlessly via a procedural wave that refills itself.
+void AMadCrapsHUD::Bed(float Dt,const FString& Want)
+{
+    if(Muted||Preview){ if(BedAudio.IsValid()) BedAudio->SetVolumeMultiplier(0); return; }
+    if(Want!=BedName){
+        BedFade=FMath::Max(0.f,BedFade-Dt*1.6f);
+        if(BedFade<=0.f){
+            if(BedAudio.IsValid()) BedAudio->Stop();
+            BedName=Want; BedAudio=nullptr;
+            TArray<uint8> Data;
+            if(!Want.IsEmpty() && FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectSavedDir()/TEXT("Ambience")/(Want+TEXT(".pcm")))) && !Data.IsEmpty()){
+                auto* Wave=NewObject<USoundWaveProcedural>(this);
+                Wave->SetSampleRate(24000); Wave->NumChannels=1; Wave->Duration=INDEFINITELY_LOOPING_DURATION; Wave->bLooping=true;
+                Wave->QueueAudio(Data.GetData(),Data.Num());
+                BedAudio=UGameplayStatics::SpawnSound2D(this,Wave,0.f);
+                BedData=Data; BedWave=Wave;
+            }
+        }
+    }else BedFade=FMath::Min(1.f,BedFade+Dt*1.2f);
+    if(BedWave.IsValid() && BedWave->GetAvailableAudioByteCount()<48000*4) BedWave->QueueAudio(BedData.GetData(),BedData.Num());
+    if(BedAudio.IsValid()) BedAudio->SetVolumeMultiplier(.55f*BedFade);
+}
 void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
 {
     if(Muted) return;
@@ -517,6 +539,13 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
+    {
+        FString Want=TEXT("floor");
+        if(House::Seat()==0) Want=TEXT("poker");
+        else if(AtSlots>=0) Want=TEXT("slots");
+        else if(House::Seat()==1) Want=TEXT("lounge");
+        Bed(Dt,Want);
+    }
     RoomTimer-=Dt;
     if(!Muted && RoomTimer<=0){
         Cue(FString::Printf(TEXT("room%d"),FMath::RandRange(0,2)),.95f);
