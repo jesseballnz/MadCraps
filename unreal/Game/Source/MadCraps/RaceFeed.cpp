@@ -7,6 +7,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Misc/DateTime.h"
+#include "HAL/PlatformTime.h"
 
 namespace RaceFeed {
 static const TCHAR* FeedUrl=TEXT("https://dev.betman.co.nz/betman-tv-data/races.json"); // DEV only
@@ -16,9 +17,9 @@ static TArray<FRace> Races;
 static FDateTime Updated; static bool bHave=false;
 static FString Wanted, FailText;
 static FBoard Current;
-static bool bInFlight=false; static double sincePoll=1e9, sinceCheck=1e9, Skew=0;
+static bool bInFlight=false; static double NextPoll=0, NextCheck=0, Skew=0;
 static double Now(){ return FDateTime::UtcNow().ToUnixTimestampDecimal()+Skew; }
-void DebugSkew(double S){ Skew=S; sinceCheck=1e9; }
+void DebugSkew(double S){ Skew=S; NextCheck=0; }
 static FBoard Unavailable(const FString& Why){ FBoard B; B.Message=Why; return B; }
 static bool Closed(const FString& S){ const FString L=S.ToLower(); return L==TEXT("closed")||L==TEXT("final")||L==TEXT("cancelled")||L==TEXT("abandoned"); }
 
@@ -91,10 +92,10 @@ static void Fetch(){
     });
     if(!Req->ProcessRequest()){ bInFlight=false; bHave=false; Races.Reset(); FailText=TEXT("Race information unavailable"); Rebuild(); }
 }
-void Tick(float Dt){
-    sincePoll+=Dt; sinceCheck+=Dt;
-    if(sincePoll>=PollEvery){ sincePoll=0; Fetch(); }
-    if(sinceCheck>=1.){ sinceCheck=0; Rebuild(); }   // freshness re-checked every second
+void Tick(float){
+    const double T=FPlatformTime::Seconds();   // wall clock: frame Dt stalls while the window is slow
+    if(T>=NextPoll){ NextPoll=T+PollEvery; Fetch(); }
+    if(T>=NextCheck){ NextCheck=T+1.; Rebuild(); }
 }
 void SetEvent(const FString& Id){ Wanted=Id; Rebuild(); }
 FString Event(){ return Wanted; }

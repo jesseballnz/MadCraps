@@ -1,6 +1,7 @@
 #include "SportsBar.h"
 #include "BarTV.h"
 #include "RaceFeed.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/PointLightComponent.h"
@@ -10,20 +11,26 @@
 #include "MediaTexture.h"
 #include "Engine/Texture2D.h"
 namespace SportsBar {
-static const FVector Origin(0,-1500,0);          // far from the casino shell, like the poker and roulette rooms
+// Room is centimetres, floor top at Z=-90. Clear height 400 (13 ft). Plan 14.4 m x 9.6 m.
+// A camera at the entrance looking +Y sees +X on its left. The bar is on -X so it cannot cross the screens.
+static const FVector Origin(0,-1500,0);
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
-static float Yaw=0, Pitch=-4, Clock=0, BoardClock=9;
-static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],Clockwall;
+static float Yaw=28, Pitch=6, Clock=0, BoardClock=9;
+static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],FullLabel;
 struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; };
-static TArray<FScreen> Screens; static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr; static TWeakObjectPtr<UStaticMeshComponent> FullScr; static int FullIdx=-1, BigMode=0;
+static TArray<FScreen> Screens;
+static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr;
+static TArray<TWeakObjectPtr<USceneComponent>> SplitBits, FullBits;
+static TWeakObjectPtr<UStaticMeshComponent> FullScr;
+static int FullIdx=-1, BigMode=0;
 static AActor* Owner=nullptr;
 
-static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterialInterface* Mat=nullptr,bool Round=false){
+static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterialInterface* Mat=nullptr,bool Round=false,FRotator Rot=FRotator::ZeroRotator){
     auto* M=NewObject<UStaticMeshComponent>(Owner);
     M->SetupAttachment(Owner->GetRootComponent());
     M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,Round?TEXT("/Engine/BasicShapes/Cylinder.Cylinder"):TEXT("/Engine/BasicShapes/Cube.Cube")));
-    M->SetRelativeLocation(Origin+P); M->SetRelativeScale3D(Size/100.0); M->SetCastShadow(false);
+    M->SetRelativeLocation(Origin+P); M->SetRelativeRotation(Rot); M->SetRelativeScale3D(Size/100.0); M->SetCastShadow(false);
     if(Mat) M->SetMaterial(0,Mat);
     else if(auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
         if(auto* D=M->CreateDynamicMaterialInstance(0,Base)) D->SetVectorParameterValue(TEXT("Color"),C);
@@ -45,17 +52,35 @@ static void Light(FVector P,FLinearColor C,float Intensity=2600,float Radius=700
     L->SetRelativeLocation(Origin+P); L->SetLightColor(C); L->SetIntensity(Intensity); L->SetAttenuationRadius(Radius); L->SetCastShadows(false);
     L->RegisterComponent();
 }
-// A television: black bezel plus a screen that shows the live Trackside texture.
-static UStaticMeshComponent* TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch=1){
-    Box(P,{W+6,4,H+6},FLinearColor(.01,.01,.012));
-    auto* S=Box(P+FVector(0,-2.6,0),{W,.8,H},FLinearColor::Black,Emissive);
-    if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)){ Screens.Add({D,Ch}); }
+// 16:9 television. Group collects the bezel and the glass so a mode can hide both.
+static UStaticMeshComponent* TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch,TArray<TWeakObjectPtr<USceneComponent>>* Group,float FaceYaw=0){
+    const FRotator Face(0,FaceYaw,0);
+    const FVector Nudge=Face.RotateVector(FVector(0,-3.6,0));
+    auto* Bezel=Box(P,{W+8,6,H+8},FLinearColor(.012,.012,.016),nullptr,false,Face);
+    auto* S=Box(P+Nudge,{W,1.2,H},FLinearColor::Black,Emissive,false,Face);
+    if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)) Screens.Add({D,Ch});
+    if(Group){ Group->Add(Bezel); Group->Add(S); }
     return S;
 }
+// Walnut reads correctly only on panel-sized faces. A single wall-sized cube stretches the veneer across the room.
+static void Wainscot(float Fixed,float From,float To,bool AlongY,UMaterialInterface* Walnut,float SkipA=-1e9,float SkipB=-1e9){
+    const float PW=72.f, Gap=8.f;
+    for(float T=From; T+PW<=To; T+=PW+Gap){
+        const float C=T+PW*.5f;
+        if(C>SkipA && C<SkipB) continue;
+        if(AlongY){
+            Box({Fixed,C,-38},{7,PW,92},FLinearColor(.04,.025,.015),Walnut);
+            Box({Fixed,C,78},{6,PW,64},FLinearColor(.04,.025,.015),Walnut);
+        }else{
+            Box({C,Fixed,-38},{PW,7,92},FLinearColor(.04,.025,.015),Walnut);
+            Box({C,Fixed,78},{PW,6,64},FLinearColor(.04,.025,.015),Walnut);
+        }
+    }
+}
 
-// ---------------- Darts: 301 against Rico. Aim marker sways; Space throws. ----------------
-static const FVector BoardC(-536,-250,40);      // board centre on the left wall
-static const float BoardR=40.f;                   // board radius, cm (real 22.5, enlarged to read from the oche)
+// ---------------- Darts: 301 against Rico. Board centre is 173 cm above the floor. ----------------
+static const FVector BoardC(-704,-260,83);
+static const float BoardR=40.f;
 static bool bDarts=false; static int YouLeft=301, RicoLeft=301, Thrown=0, TurnStart=301; static float Flight=-1, Sway=0, PauseT=0;
 struct FLate{float T; FString Clip;}; static TArray<FLate> Late;
 static void Say(const TCHAR* Cat,float Delay){ Late.Add({Delay,FString::Printf(TEXT("guestdt_%s%d"),Cat,FMath::RandRange(0,3))}); }
@@ -65,7 +90,7 @@ static FVector FlyFrom,FlyTo; static TWeakObjectPtr<UStaticMeshComponent> Flying
 static TArray<TWeakObjectPtr<UStaticMeshComponent>> Stuck;
 static TWeakObjectPtr<UTextRenderComponent> TxtYou,TxtRico,TxtMsg;
 static const int Sector[20]={20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5};
-static int ScoreAt(float U,float V,FString& Label){          // U right, V up, cm from centre
+static int ScoreAt(float U,float V,FString& Label){
     const float R=FMath::Sqrt(U*U+V*V)/BoardR;
     if(R>1.f){ Label=TEXT("miss"); return 0; }
     if(R<.037f){ Label=TEXT("Bullseye"); return 50; }
@@ -81,7 +106,7 @@ static UTexture2D* BoardTexture(){
     TArray<FColor> Px; Px.SetNumUninitialized(S*S);
     for(int y=0;y<S;y++) for(int x=0;x<S;x++){
         const float U=-((x+.5f)/S*2-1), V=-(1-(y+.5f)/S*2), R=FMath::Sqrt(U*U+V*V);
-        FColor C(22,14,10,255);                                   // surround
+        FColor C(22,14,10,255);
         if(R<=1.f){
             float Ang=FMath::RadiansToDegrees(FMath::Atan2(U,V)); if(Ang<0) Ang+=360.f;
             const float A=FMath::Fmod(Ang+9.f,360.f); const int K=int(A/18.f)%20; const float Fr=FMath::Fmod(A,18.f);
@@ -90,7 +115,7 @@ static UTexture2D* BoardTexture(){
             else C=Odd?FColor(228,208,160):FColor(18,16,16);
             if(R<.094f) C=FColor(24,130,62);
             if(R<.037f) C=FColor(200,30,34);
-            if(R>.094f&&(Fr<.35f||Fr>17.65f)) C=FColor(170,170,175);     // sector wires
+            if(R>.094f&&(Fr<.35f||Fr>17.65f)) C=FColor(170,170,175);
             if(FMath::Abs(R-.953f)<.006f||FMath::Abs(R-.629f)<.006f||FMath::Abs(R-.582f)<.006f||FMath::Abs(R-.094f)<.006f||FMath::Abs(R-.037f)<.004f) C=FColor(170,170,175);
         }else if(R<1.15f) C=FColor(12,9,8,255);
         Px[y*S+x]=C;
@@ -99,24 +124,25 @@ static UTexture2D* BoardTexture(){
     T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource(); return T;
 }
 static void BuildDarts(UMaterialInterface* Emissive,UMaterialInterface* Walnut){
-    Box({-533,BoardC.Y,BoardC.Z},{14,118,118},FLinearColor(.02,.015,.012),Walnut);           // wooden surround
+    Box(BoardC+FVector(-6,0,0),{12,108,108},FLinearColor(.02,.015,.012),Walnut);
     UStaticMesh* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
     auto* B=NewObject<UStaticMeshComponent>(Owner); B->SetupAttachment(Owner->GetRootComponent());
     B->SetCollisionEnabled(ECollisionEnabled::NoCollision); B->SetStaticMesh(Plane);
-    B->SetRelativeLocation(Origin+FVector(-525.5,BoardC.Y,BoardC.Z)); B->SetRelativeRotation(FRotator(-90,0,0));
+    B->SetRelativeLocation(Origin+BoardC+FVector(8,0,0)); B->SetRelativeRotation(FRotator(-90,0,0));
     B->SetRelativeScale3D(FVector(.8f,.8f,.8f)); B->SetCastShadow(false);
     if(auto* D=B->CreateDynamicMaterialInstance(0,Emissive)){ D->SetTextureParameterValue(TEXT("Texture"),BoardTexture()); }
     B->RegisterComponent();
     for(int k=0;k<20;k++){ const float A=FMath::DegreesToRadians(k*18.f);
-        Ink({-525,BoardC.Y-FMath::Sin(A)*BoardR*1.13f,BoardC.Z+FMath::Cos(A)*BoardR*1.13f},FRotator(0,0,0),FString::FromInt(Sector[k]),5.5f,FColor(240,240,240)); }
-    Light({-440,BoardC.Y,BoardC.Z+30},FLinearColor(1,.95,.85),1800,260);
-    Box({-538,-370,40},{6,110,90},FLinearColor(.02,.03,.025));                              // chalkboard
-    Box({-537,-370,40},{4,118,98},FLinearColor(.12,.07,.03),Walnut);
-    Box({-535,-370,40},{2,106,86},FLinearColor(.02,.03,.025));
-    TxtYou=Ink({-533,-370,64},FRotator(0,0,0),TEXT(""),9,FColor(250,250,250));
-    TxtRico=Ink({-533,-370,44},FRotator(0,0,0),TEXT(""),9,FColor(250,220,150));
-    TxtMsg=Ink({-533,-370,22},FRotator(0,0,0),TEXT(""),6,FColor(160,230,170));
-    Marker=Box({-524,BoardC.Y,BoardC.Z},{.8,4,4},FLinearColor(1,.1,.05),nullptr,true); if(Marker.IsValid()) Marker->SetVisibility(false);
+        Ink(BoardC+FVector(10,-FMath::Sin(A)*BoardR*1.13f,FMath::Cos(A)*BoardR*1.13f),FRotator(0,0,0),FString::FromInt(Sector[k]),5.5f,FColor(240,240,240)); }
+    Light(BoardC+FVector(80,0,30),FLinearColor(1,.95,.85),1400,240);
+    const FVector Chalk=BoardC+FVector(0,-150,0);
+    Box(Chalk+FVector(-4,0,0),{8,16,108},FLinearColor(.12,.07,.03),Walnut);
+    Box(Chalk+FVector(2,0,0),{3,104,92},FLinearColor(.02,.035,.03));
+    TxtYou=Ink(Chalk+FVector(6,0,24),FRotator(0,0,0),TEXT(""),8,FColor(250,250,250));
+    TxtRico=Ink(Chalk+FVector(6,0,6),FRotator(0,0,0),TEXT(""),8,FColor(250,220,150));
+    TxtMsg=Ink(Chalk+FVector(6,0,-16),FRotator(0,0,0),TEXT(""),5.5f,FColor(160,230,170));
+    Box(BoardC+FVector(237,0,-172),{3,70,1.2},FLinearColor(.72,.55,.18));   // oche, 237 cm
+    Marker=Box(BoardC+FVector(14,0,0),{.8,3.2,3.2},FLinearColor(1,.1,.05),nullptr,true); if(Marker.IsValid()) Marker->SetVisibility(false);
 }
 static void ClearDarts(){ for(auto& D:Stuck) if(D.IsValid()) D->DestroyComponent(); Stuck.Reset(); }
 static void NewMatch(){ ClearDarts(); YouLeft=RicoLeft=TurnStart=301; Thrown=0; bOver=false; Msg=TEXT("Space to throw"); LastRico=TEXT(""); }
@@ -127,7 +153,7 @@ static void Refresh(){
 }
 static float Gauss(float Sd){ float S=0; for(int i=0;i<6;i++) S+=FMath::FRandRange(-1.f,1.f); return S*Sd*.55f; }
 static void RicoTurn(){
-    int Start=RicoLeft, Left=RicoLeft; FString Log; 
+    int Start=RicoLeft, Left=RicoLeft; FString Log;
     for(int i=0;i<3;i++){
         float U=Gauss(9.5f),V=Gauss(9.5f); FString L; const bool Aim20=Left>60;
         if(!Aim20&&Left<=40&&Left%2==0){ /* aim at the double */ }
@@ -142,114 +168,169 @@ void Build(AActor* Root){
     if(bBuilt||!Root) return; bBuilt=true; Owner=Root;
     UMaterialInterface* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
     UMaterialInterface* Leather=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
-    UMaterialInterface* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"));
     UMaterialInterface* Emissive=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
-    const FLinearColor Dark(.02,.015,.015),Brass(.78,.55,.16),Green(.01,.13,.07);
-    // Shell: 1100 wide, 900 deep, 330 high. Door side faces the casino (-Y).
-    Box({0,0,-94},{1100,900,8},FLinearColor(.075,.008,.015));               // carpet
-    for(int k=-5;k<=5;k++) Box({k*100.,0,-89.6},{44,880,.3},FLinearColor(.12,.02,.03));   // woven stripes
-    for(int k=-4;k<=4;k++) Box({0,k*100.,-89.5},{1080,22,.3},FLinearColor(.10,.012,.022));
-    Box({0,450,60},{1100,20,330},Dark,Walnut);                              // back wall panelling
-    Box({-550,0,60},{20,900,330},Dark,Walnut);
-    Box({550,0,60},{20,900,330},Dark,Walnut);
-    Box({0,0,225},{1100,900,10},FLinearColor(.03,.02,.02));                // ceiling
-    Box({0,-450,60},{1100,20,330},Dark,Walnut);
-    Box({0,-449,-40},{240,6,150},FLinearColor(.015,.01,.01));              // doorway back to the casino
-    Ink({0,-438,120},FRotator(0,90,0),TEXT("THE CASINO"),14,FColor(255,210,120));
-    Box({0,449,-30},{1100,6,18},Brass);                                     // brass rail along the wall
-    // Bar counter (left wall to centre), varnished walnut with leather arm rail.
-    Box({-300,160,-42},{420,70,96},Dark,Walnut);
-    Box({-300,160,10},{440,90,8},Dark,Walnut);
-    Box({-300,125,14},{430,24,6},FLinearColor(.18,.05,.03),Leather);
-    Box({-340,-425,70},{300,18,240},Dark,Walnut);                           // back bar
-    for(int k=0;k<14;k++) Box({-490+k*21,-415,40+(k%3)*30},{7,7,26},FLinearColor(.7+.02*k,.45,.1),nullptr,true); // bottles
-    for(int k=0;k<7;k++){ Box({-470+k*55,92,-40},{26,26,6},Brass,nullptr,true); Box({-470+k*55,92,-62},{4,4,60},Brass,nullptr,true); Box({-470+k*55,92,-26},{30,30,10},FLinearColor(.25,.04,.03),Leather,true); }
-    // Tables and chairs in the middle: leather booths down the right wall.
-    for(int k=0;k<4;k++){
-        Box({440,-150+k*140,-55},{110,80,34},FLinearColor(.2,.04,.03),Leather);
-        Box({490,-150+k*140,-20},{12,100,90},FLinearColor(.2,.04,.03),Leather);
-        Box({380,-150+k*140,-50},{70,70,8},Dark,Walnut);
-    }
-    // Screens: two TVs on the back wall, one big screen, plus the BETMAN race board.
-    TV({400,436,80},210,118,Emissive);
-    // Centre screen: TS1 | TS2 multiview.
-    Box({0,436,40},{410,4,231},FLinearColor(.01,.01,.012));
-    SplitScr.Add(TV({100,435,40},196,220,Emissive,1)); SplitScr.Add(TV({-100,435,40},196,220,Emissive,2));
-    FullScr=TV({0,435,40},396,220,Emissive,1); FullIdx=Screens.Num()-1; FullScr->SetVisibility(false);
-    Ink({96,430,-72},FRotator(0,-90,0),TEXT("TS1"),9,FColor(255,210,120));
-    Ink({-96,430,-72},FRotator(0,-90,0),TEXT("TS2"),9,FColor(255,210,120));
-    Box({0,442,-80},{410,10,10},Brass);
-    Ink({0,-448,10},FRotator(0,90,0),TEXT(""),1,FColor::White);
-    // BETMAN race board: native text, fed by RaceFeed. Information only; no odds.
-    Box({0,432,177},{700,3,60},FLinearColor(.01,.02,.03));
-    Head=Ink({330,424,190},FRotator(0,-90,0),TEXT("BETMAN TV"),16,FColor(255,210,120),true);
-    Sub=Ink({330,424,166},FRotator(0,-90,0),TEXT(""),11,FColor(240,240,240),true);
-    Cond=Ink({-60,424,190},FRotator(0,-90,0),TEXT(""),10,FColor(160,200,255),true);
-    StartT=Ink({-60,424,166},FRotator(0,-90,0),TEXT(""),10,FColor(160,255,170),true);
-    Light({0,380,150},FLinearColor(1,.75,.45),3200,900);
-    Light({-300,100,120},FLinearColor(1,.62,.3),2400,700);
-    Light({300,0,150},FLinearColor(.5,.62,1),1800,800);
-    // The race list: runners 1-6 on a second board under the TVs.
-    Box({0,432,-101},{700,3,48},FLinearColor(.01,.02,.03));
-    for(int i=0;i<6;i++) Runners[i]=Ink({330-(i%3)*230,424,-89-(i/3)*22},FRotator(0,-90,0),TEXT(""),9,FColor(235,235,235),true);
-    // Neon sign and mounted shirts and pennants along the left wall.
-    Box({-536,-20,120},{4,300,50},FLinearColor(.0,.0,.0));
-    Ink({-531,-20,120},FRotator(0,0,0),TEXT("SPORTS BAR"),30,FColor(255,70,110));
-    Light({-500,-20,120},FLinearColor(1,.15,.35),2200,520);
-    // Built-in aquarium at the far end of the back wall, above counter height. Fish come from Aquarium::PopulateBar.
+    const FLinearColor Paint(.055,.032,.024), Brass(.78,.58,.2), Carpet(.09,.012,.02);
+    // Shell. Painted walls, walnut only on panel-sized faces, carpet repeat 22 cm not 1 m.
+    Box({0,0,-96},{1440,960,12},Carpet);
+    for(int k=-32;k<=32;k++) Box({k*22.f,0,-89.55f},{8,940,.3},FLinearColor(.14,.02,.03));
+    for(int k=-21;k<=21;k++) Box({0,k*22.f,-89.4f},{1420,8,.3},FLinearColor(.055,.008,.014));
+    Box({0,472,110},{1440,16,400},Paint);
+    Box({-712,0,110},{16,960,400},Paint);
+    Box({712,0,110},{16,960,400},Paint);
+    Box({0,-472,110},{1440,16,400},Paint);
+    Box({0,-470,-20},{150,8,230},FLinearColor(.02,.012,.01));          // doorway, 150 x 220
+    Box({0,0,316},{1440,960,12},FLinearColor(.03,.02,.018));
+    Box({0,430,286},{1440,100,48},FLinearColor(.025,.016,.014));       // soffit over the video wall
+    Wainscot(-704,-420,440,true,Walnut,-120,400);   // open behind the bar shelves
+    Wainscot(464,-680,-600,false,Walnut);
+    Wainscot(464,640,700,false,Walnut);
+    for(int k=0;k<3;k++) Box({704,-430+k*130.f,-28},{6,100,100},FLinearColor(.04,.025,.015),Walnut);   // low panels, clear of the booth backs
+    Box({-704,0,12},{4,860,3},Brass);
+    Box({704,0,12},{4,860,3},Brass);
+    Ink({0,-458,130},FRotator(0,90,0),TEXT("THE CASINO"),12,FColor(255,210,120));
+    // Video wall. Every picture is 16:9. The pair is 32:9. Single mode is one 16:9 in the same frame, not a stretched portrait.
+    const float SW=208.f, SH=117.f;   // 208/117 = 1.778
+    Box({20,466,178},{456,8,146},FLinearColor(.01,.01,.012));
+    Box({20,462,178},{440,4,132},FLinearColor(.0,.0,.0));
+    SplitScr.Add(TV({132,458,178},SW,SH,Emissive,1,&SplitBits));
+    SplitScr.Add(TV({-92,458,178},SW,SH,Emissive,2,&SplitBits));
+    SplitBits.Add(Box({20,457,178},{6,2,SH},Brass));
+    auto* PlateL=Box({132,452,108},{52,2,14},FLinearColor(.01,.01,.012));
+    auto* PlateR=Box({-92,452,108},{52,2,14},FLinearColor(.01,.01,.012));
+    auto* LabL=Ink({132,448,108},FRotator(0,-90,0),TEXT("TS1"),8,FColor(255,214,130));
+    auto* LabR=Ink({-92,448,108},FRotator(0,-90,0),TEXT("TS2"),8,FColor(255,214,130));
+    SplitBits.Add(PlateL); SplitBits.Add(PlateR); SplitBits.Add(LabL); SplitBits.Add(LabR);
+    FullScr=TV({20,458,178},SW,SH,Emissive,1,&FullBits); FullIdx=Screens.Num()-1; FullScr->SetVisibility(false);
+    for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(false);
+    auto* PlateF=Box({20,452,108},{52,2,14},FLinearColor(.01,.01,.012)); PlateF->SetVisibility(false); FullBits.Add(PlateF);
+    FullLabel=Ink({20,448,108},FRotator(0,-90,0),TEXT("TS1"),8,FColor(255,214,130)); FullLabel->SetVisibility(false); FullBits.Add(FullLabel);
+    Ink({20,376,286},FRotator(0,-90,0),TEXT("SPORTS BAR"),20,FColor(255,78,128));   // on the soffit, clear of the pictures
+    Box({20,384,286},{240,4,28},FLinearColor(.03,.01,.02));
+    // Race board beside the screens, tall enough for six lines. Text starts inside the panel and runs toward -X.
+    Box({510,460,176},{196,6,188},FLinearColor(.012,.02,.028));
+    Box({510,464,176},{208,4,200},Brass);
+    Head=Ink({598,452,248},FRotator(0,-90,0),TEXT("BETMAN TV"),11,FColor(255,210,120),true);
+    Sub=Ink({598,452,228},FRotator(0,-90,0),TEXT(""),8,FColor(240,240,240),true);
+    Cond=Ink({598,452,210},FRotator(0,-90,0),TEXT(""),7,FColor(160,200,255),true);
+    StartT=Ink({598,452,194},FRotator(0,-90,0),TEXT(""),7,FColor(160,255,170),true);
+    for(int i=0;i<6;i++) Runners[i]=Ink({598,452,170-i*16.f},FRotator(0,-90,0),TEXT(""),7.5f,FColor(235,235,235),true);
+    // Feature tank on the back wall, long axis along X so the existing school stays inside the glass.
+    // Water column Z 90-220. Fish offset in Pit.cpp must match this centre.
     {
-        const float CX=-395, Z=45;
-        Box({CX,408,Z-68},{286,70,52},Dark,Walnut);                                  // cabinet
-        Box({CX,408,Z-41},{292,76,4},Brass);                                         // brass trim
-        Box({CX,408,Z+152},{292,76,22},Dark,Walnut);                                 // hood
-        Box({CX-141,408,Z+56},{10,70,190},Dark,Walnut); Box({CX+141,408,Z+56},{10,70,190},Dark,Walnut);
-        Box({CX,437,Z+56},{272,3,186},FLinearColor(.0,.09,.14));                     // deep-water back panel
-        Box({CX,424,Z-34},{272,60,8},FLinearColor(.78,.66,.42));                     // sand bed
-        Box({CX,408,Z+134},{272,60,3},FLinearColor(.6,.85,1.0),Emissive);            // lit water surface under the hood
-        const FLinearColor Rock(.12,.11,.10);
-        Box({CX-90,410,Z-24},{52,34,28},Rock); Box({CX-68,404,Z-12},{30,24,26},Rock); Box({CX+72,418,Z-22},{58,36,32},Rock); Box({CX+98,410,Z-8},{30,26,24},Rock);
-        const FLinearColor Cor[5]={FLinearColor(1,.25,.2),FLinearColor(1,.55,.15),FLinearColor(.9,.2,.55),FLinearColor(.55,.25,.9),FLinearColor(.95,.8,.2)};
-        for(int k=0;k<9;k++){ const float X=CX-112+k*28.f; const float H=24.f+(k*37%5)*8.f;
-            Box({X,418+(k%3)*4.f,Z-30+H*.5f},{6,6,H},Cor[k%5],nullptr,true);
-            Box({X+5,420,Z-30+H*.8f},{4,4,H*.55f},Cor[(k+2)%5],nullptr,true);
-            Box({X-5,416,Z-30+H*.7f},{4,4,H*.5f},Cor[(k+3)%5],nullptr,true); }
-        for(int k=0;k<7;k++) Box({CX-120+k*40.f,430,Z-34+(30+(k*17%4)*14)*.5f},{3,3,30.f+(k*17%4)*14.f},FLinearColor(.05,.5,.16),nullptr,true);   // weed
-        Light({CX,400,Z+60},FLinearColor(.45,.8,1.0),2600,330);
-        Light({CX,410,Z-10},FLinearColor(.2,.55,1.0),1400,200);
+        const float CX=-430, CY=448, CZ=155;
+        Box({CX,CY,CZ-78},{330,46,16},Paint,Walnut);                              // base under the full tank
+        Box({CX,CY,CZ-68},{322,42,4},Brass);
+        Box({CX,CY+16,CZ},{304,6,140},FLinearColor(.0,.07,.12));                  // back, 32 cm behind the fish
+        Box({CX-156,CY,CZ},{8,40,140},FLinearColor(.0,.05,.08));
+        Box({CX+156,CY,CZ},{8,40,140},FLinearColor(.0,.05,.08));
+        Box({CX,CY,CZ-64},{300,36,8},FLinearColor(.72,.62,.4));
+        Box({CX-100,CY,CZ-50},{40,24,20},FLinearColor(.16,.14,.12));
+        Box({CX+80,CY+2,CZ-48},{48,26,24},FLinearColor(.14,.12,.11));
+        const FLinearColor Cor[4]={FLinearColor(.85,.28,.22),FLinearColor(.9,.5,.18),FLinearColor(.55,.22,.62),FLinearColor(.2,.55,.42)};
+        for(int k=0;k<6;k++){
+            const float X=CX-110+k*42.f, H=16.f+(k%3)*7.f;
+            Box({X,CY,CZ-60+H*.5f},{6,6,H},Cor[k%4],nullptr,true);
+        }
+        Box({CX,CY,CZ+66},{308,40,3},FLinearColor(.45,.75,.95),Emissive);
+        Light({CX,CY-30,CZ+10},FLinearColor(.4,.75,1),1800,300);
     }
+    // Bar: 107 cm to the top, 62 cm deep, stools at 76 cm. It sits on the side wall, out of the screen sightline.
+    Box({-630,160,-39},{62,500,102},Paint,Walnut);
+    Box({-630,160,14.5},{76,516,5},Paint,Walnut);
+    Box({-596,160,16},{8,500,4},FLinearColor(.16,.04,.03),Leather);
+    Box({-592,160,-68},{5,490,4},Brass);
+    for(int k=0;k<7;k++){
+        const float Y=-40.f+k*62.f;
+        Box({-575,Y,-55.5},{9,9,69},Brass,nullptr,true);
+        Box({-575,Y,-70},{28,28,2},Brass,nullptr,true);
+        Box({-575,Y,-17.5},{36,36,7},FLinearColor(.18,.045,.03),Leather,true);
+        Box({-575,Y,-12},{30,30,2},Brass,nullptr,true);
+    }
+    for(int s=0;s<2;s++){
+        const float Z=s?92.f:48.f;
+        Box({-700,160,Z},{16,420,4},Paint,Walnut);
+        const FLinearColor Bottle[4]={FLinearColor(.62,.38,.08),FLinearColor(.08,.32,.14),FLinearColor(.55,.08,.1),FLinearColor(.75,.7,.55)};
+        for(int k=0;k<12;k++){
+            const FVector B(-692,160-190+k*34.f,Z+16);
+            Box(B,{6.5,6.5,24},Bottle[k%4],nullptr,true);
+            Box(B+FVector(0,0,16),{2.4,2.4,8},Bottle[k%4],nullptr,true);
+        }
+    }
+    Box({-698,160,158},{6,260,28},FLinearColor(.05,.01,.02));                 // between the bottles and the lights
+    Ink({-692,160,158},FRotator(0,0,0),TEXT("SPORTS BAR"),16,FColor(255,70,120));
+    Light({-640,160,250},FLinearColor(1,.2,.35),700,220);
+    for(int i=0;i<4;i++){
+        const float Y=-10.f+i*110.f;
+        Box({-610,Y,268},{2.2,2.2,64},Brass,nullptr,true);
+        Box({-610,Y,234},{24,24,3},FLinearColor(1,.82,.5),Emissive,true);
+        Light({-610,Y,220},FLinearColor(1,.7,.38),900,220);
+    }
+    // Booths. Seat top 46 cm, table top 76 cm, back 110 cm. Not crates.
+    for(int k=0;k<4;k++){
+        const float Y=-140.f+k*150.f;
+        Box({668,Y,-8},{10,132,150},FLinearColor(.15,.035,.03),Leather);
+        Box({646,Y,-62},{36,128,12},FLinearColor(.16,.04,.03),Leather);
+        Box({600,Y,-48},{64,64,8},Paint,Walnut);
+        Box({600,Y,-69},{6,6,42},Brass,nullptr,true);
+    }
+    TV({688,-300,200},200,112,Emissive,1,nullptr,90.f);   // 16:9, bottom 234 cm above the floor, clear of the booths
+    Box({682,-300,140},{214,4,8},Brass,nullptr,false,FRotator(0,90,0));
+    Ink({676,-300,140},FRotator(0,180,0),TEXT("TRACKSIDE"),7,FColor(255,214,130));
+    // Two high-tops so the floor is a room, not a void. Top at 107 cm.
+    for(int k=0;k<2;k++){
+        const float Y=20.f+k*170.f;
+        Box({210,Y,-20},{8,8,140},Brass,nullptr,true);
+        Box({210,Y,15},{68,68,4},Paint,Walnut);
+        Box({210,Y,-68},{36,36,2},Brass,nullptr,true);
+    }
+    Light({20,200,250},FLinearColor(1,.78,.5),2200,700);
+    Light({-200,0,260},FLinearColor(.55,.65,1),900,500);
+    Light({400,300,250},FLinearColor(1,.6,.35),800,400);
     BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
-void Toggle(){ bDarts=false; bInside=!bInside; if(bInside){ Yaw=0; Pitch=-4; } }
+void Toggle(){ bDarts=false; bInside=!bInside; if(bInside){ Yaw=28; Pitch=6; } }
 void Leave(){ bInside=false; bDarts=false; }
 bool Darts(){ return bDarts; }
 void DartsToggle(){ bDarts=!bDarts; if(bDarts&&(bOver||Thrown==0)) NewMatch(); if(Marker.IsValid()) Marker->SetVisibility(bDarts); Refresh(); }
-static FVector Hit;   // last resolved hit relative to board centre
+static FVector Hit;
 bool Replaying(){ return bDarts&&ReplayT>=0; }
 bool TakeCue(FString& C){ if(Cues.IsEmpty()) return false; C=Cues[0]; Cues.RemoveAt(0); return true; }
 void Throw(){
     if(!bDarts||Flight>=0||PauseT>0||ReplayT>=0) return;
     if(bOver){ NewMatch(); Refresh(); return; }
-    Hit=FVector(0,Sway>-1e8?FMath::Sin(Clock*1.7f)*30.f+Gauss(2.2f):0,FMath::Sin(Clock*2.3f+1.f)*24.f+Gauss(2.2f));
-    FlyFrom=Origin+FVector(-340,-290,40); FlyTo=Origin+BoardC+FVector(10.5f,Hit.Y,Hit.Z); Flight=0;
+    Hit=FVector(0,FMath::Sin(Clock*1.7f)*30.f+Gauss(2.2f),FMath::Sin(Clock*2.3f+1.f)*24.f+Gauss(2.2f));
+    FlyFrom=Origin+BoardC+FVector(230,0,-48); FlyTo=Origin+BoardC+FVector(12,Hit.Y,Hit.Z); Flight=0;
     auto* D=Box({0,0,0},{16,1.4,1.4},FLinearColor(.75,.75,.8)); Flying=D; Stuck.Add(D);
 }
-FVector Eye(){ if(bDarts&&ReplayT>=0) return HitW+FVector(70,-85,8); return bDarts?Origin+FVector(-340,-290,46):Origin+FVector(0,-380,95); }
+FVector Eye(){
+    if(bDarts&&ReplayT>=0) return HitW+FVector(70,-85,8);
+    if(bDarts) return Origin+BoardC+FVector(230,0,-18);
+    return Origin+FVector(20,-210,68);
+}
 FVector Aim(){
     if(bDarts&&ReplayT>=0) return HitW+FVector(-30,0,0);
-    if(bDarts) return Origin+FVector(-536,-290,40);
-    const FRotator R(Pitch,Yaw+90,0);
-    return Eye()+R.Vector()*400.;
+    if(bDarts) return Origin+BoardC;
+    return Eye()+FRotator(Pitch,Yaw+90,0).Vector()*520.f;
 }
-void Look(float dY,float dP){ Yaw=FMath::Clamp(Yaw+dY,-70.f,70.f); Pitch=FMath::Clamp(Pitch+dP,-25.f,25.f); }
-void Channel(){ BigMode=(BigMode+1)%3; if(FullScr.IsValid()) FullScr->SetVisibility(BigMode>0); for(auto& W:SplitScr) if(W.IsValid()) W->SetVisibility(BigMode==0); if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1; }
+void Look(float dY,float dP){ Yaw=FMath::Clamp(Yaw+dY,-110.f,110.f); Pitch=FMath::Clamp(Pitch+dP,-18.f,22.f); }
+void LookAt(float Y,float P){ Yaw=Y; Pitch=P; }
+void Channel(){
+    BigMode=(BigMode+1)%3; const bool Split=BigMode==0;
+    if(FullScr.IsValid()) FullScr->SetVisibility(!Split);
+    for(auto& W:SplitScr) if(W.IsValid()) W->SetVisibility(Split);
+    for(auto& W:SplitBits) if(W.IsValid()) W->SetVisibility(Split);
+    for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(!Split);
+    if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1;
+    if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
+}
 FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
     for(int i=Late.Num()-1;i>=0;i--){ Late[i].T-=Dt; if(Late[i].T<=0){ Cues.Add(Late[i].Clip); Late.RemoveAt(i); } }
     if(bDarts){
-        if(Marker.IsValid()&&ReplayT<0){ Marker->SetRelativeLocation(Origin+FVector(-524,BoardC.Y+FMath::Sin(Clock*1.7f)*30.f,BoardC.Z+FMath::Sin(Clock*2.3f+1.f)*24.f)); Marker->SetVisibility(Flight<0&&PauseT<=0&&!bOver); }
+        if(Marker.IsValid()&&ReplayT<0){ Marker->SetRelativeLocation(Origin+BoardC+FVector(14,FMath::Sin(Clock*1.7f)*30.f,FMath::Sin(Clock*2.3f+1.f)*24.f)); Marker->SetVisibility(Flight<0&&PauseT<=0&&!bOver); }
         if(ReplayT>=0&&Marker.IsValid()) Marker->SetVisibility(false);
         if(PauseT>0){ PauseT-=Dt; if(PauseT<=0&&!bOver){ RicoTurn(); if(bOver) Cues.Add(TEXT("dt_ricowin")); else Msg=TEXT("Your turn"); Thrown=0; TurnStart=YouLeft; Refresh(); } }
         if(ReplayT>=0){

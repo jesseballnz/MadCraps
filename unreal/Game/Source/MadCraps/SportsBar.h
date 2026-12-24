@@ -11,6 +11,7 @@ void Leave();
 FVector Eye();                  // camera position while inside
 FVector Aim();                  // camera target while inside
 void Look(float Yaw,float Pitch);
+void LookAt(float Yaw,float Pitch);
 FString Hint();
 void Channel();   // T: big screen split / TS1 / TS2
 bool Darts();                   // dart mode (D in the bar)

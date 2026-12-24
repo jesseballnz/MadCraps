@@ -463,11 +463,11 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview"))){
         if(FilmClock>=6.f && FilmClock-Step<6.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar0.png"),true,false);
-        if(FilmClock>=7.f && FilmClock-Step<7.f) SportsBar::Look(-60,0);
+        if(FilmClock>=7.f && FilmClock-Step<7.f) SportsBar::LookAt(-62,4);
         if(FilmClock>=9.f && FilmClock-Step<9.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar1.png"),true,false);
-        if(FilmClock>=10.f && FilmClock-Step<10.f) SportsBar::Look(120,0);
+        if(FilmClock>=10.f && FilmClock-Step<10.f) SportsBar::LookAt(78,2);
         if(FilmClock>=12.f && FilmClock-Step<12.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar2.png"),true,false);
-        if(FilmClock>=13.f && FilmClock-Step<13.f){ SportsBar::Look(-60,0); SportsBar::DartsToggle(); }
+        if(FilmClock>=13.f && FilmClock-Step<13.f){ SportsBar::LookAt(70,0); SportsBar::DartsToggle(); }
         if(FilmClock>=14.f && FilmClock-Step<14.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Dart0.png"),true,false);
         for(float T:{14.5f,17.5f}) if(FilmClock>=T && FilmClock-Step<T) SportsBar::Throw();
         if(FilmClock>=15.3f && FilmClock-Step<15.3f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Dart1.png"),true,false);
