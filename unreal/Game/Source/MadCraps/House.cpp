@@ -164,8 +164,9 @@ void Build(AActor* Root){
     const FLinearColor Rim(.46,.18,.06), Track(.62,.36,.16), Baize(.025,.42,.135), Pad(.015,.22,.09);
     const FLinearColor RedFelt(.72,.045,.04), BlackFelt(.015,.012,.014), ZeroGreen(.04,.46,.16);
     const FVector Table=WheelAt+FVector(0,-24,58);
-    Box(Root,Table,{186,300,9},FLinearColor(.32,.11,.04));
-    Box(Root,Table+FVector(0,0,-12),{174,288,14},FLinearColor(.14,.04,.02));
+    auto* TableWood=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
+    Box(Root,Table,{186,300,9},FLinearColor(.32,.11,.04))->SetMaterial(0,TableWood);
+    Box(Root,Table+FVector(0,0,-12),{174,288,14},FLinearColor(.14,.04,.02))->SetMaterial(0,TableWood);
     Box(Root,Table+FVector(0,4,5.3),{166,276,1.2},Baize);
     Box(Root,Table+FVector(0,146,8),{186,7,5},Brass);
     Box(Root,Table+FVector(0,-146,8),{186,7,5},Brass);
@@ -173,7 +174,7 @@ void Build(AActor* Root){
     Box(Root,Table+FVector(-90,0,8),{7,288,5},Brass);
     Box(Root,Table+FVector(0,-142,11),{170,10,3},FLinearColor(.08,.025,.02));
     for(const FVector Corner: {FVector(78,128,-30),FVector(-78,128,-30),FVector(78,-128,-30),FVector(-78,-128,-30)})
-        Box(Root,Table+Corner,{7,7,46},FLinearColor(.18,.05,.02),true);
+        Box(Root,Table+Corner,{7,7,46},FLinearColor(.18,.05,.02),true)->SetMaterial(0,TableWood);
     // Continuous gold keyline beneath the printed enamel fields.
     Spots.Reset();
     const FColor Cream(255,246,214), Gold(255,212,124);
@@ -259,6 +260,8 @@ void Build(AActor* Root){
     Head->SetRelativeLocation(WheelCenter);
     Head->RegisterComponent();
     WheelHead=Head;
+    auto* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
+    auto Varnish=[&](UStaticMeshComponent* M){ if(Walnut&&M) M->SetMaterial(0,Walnut); return M; };
     auto Piece=[&](USceneComponent* Parent,const TCHAR* Mesh,FVector P,FRotator R,FVector Size,FLinearColor Color){
         auto* M=NewObject<UStaticMeshComponent>(Root);
         M->SetupAttachment(Parent);
@@ -276,18 +279,18 @@ void Build(AActor* Root){
     const TCHAR* Sphere=TEXT("/Engine/BasicShapes/Sphere.Sphere");
     const TCHAR* Cone=TEXT("/Engine/BasicShapes/Cone.Cone");
     auto* RootComp=Root->GetRootComponent();
-    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,-1.4),FRotator::ZeroRotator,{104,104,3.4},FLinearColor(.18,.06,.025));
-    Piece(RootComp,Cyl,WheelCenter+FVector(0,0,.4),FRotator::ZeroRotator,{94,94,.55},FLinearColor(.10,.035,.02));
+    Varnish(Piece(RootComp,Cyl,WheelCenter+FVector(0,0,-1.4),FRotator::ZeroRotator,{104,104,3.4},FLinearColor(.18,.06,.025)));
+    Varnish(Piece(RootComp,Cyl,WheelCenter+FVector(0,0,.4),FRotator::ZeroRotator,{94,94,.55},FLinearColor(.10,.035,.02)));
     for(int i=0;i<64;i++){
         const float A=i/64.f*2.f*PI;
         const FVector P=WheelCenter+FVector(FMath::Cos(A)*54.f,FMath::Sin(A)*54.f,2.5f);
-        Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{7.2,5.65,10},Rim);
+        Varnish(Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{7.2,5.65,10},Rim));
         Piece(RootComp,Cube,P+FVector(0,0,5.1),FRotator(0,FMath::RadiansToDegrees(A),0),{1.15,5.35,.25},Brass);
     }
     for(int i=0;i<48;i++){
         const float A=i/48.f*2.f*PI;
         const FVector P=WheelCenter+FVector(FMath::Cos(A)*48.5f,FMath::Sin(A)*48.5f,3.2f);
-        Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{5.4,6.6,1.5},Track);
+        Varnish(Piece(RootComp,Cube,P,FRotator(0,FMath::RadiansToDegrees(A),0),{5.4,6.6,1.5},Track));
     }
     for(int i=0;i<8;i++){
         const float A=(i+.5f)/8.f*2.f*PI;
@@ -295,10 +298,10 @@ void Build(AActor* Root){
         Piece(RootComp,Cube,P,FRotator(18,FMath::RadiansToDegrees(A)+45.f,0),{3.4,1.5,1.2},Brass);
     }
     Piece(Head,Cyl,{0,0,1},FRotator::ZeroRotator,{66,66,.75},Brass);
-    Piece(Head,Cyl,{0,0,1.5},FRotator::ZeroRotator,{64,64,.55},Wood);
+    Varnish(Piece(Head,Cyl,{0,0,1.5},FRotator::ZeroRotator,{64,64,.55},Wood));
     Piece(Head,Cyl,{0,0,1.9},FRotator::ZeroRotator,{55,55,.4},Brass);
     Piece(Head,Cyl,{0,0,2.2},FRotator::ZeroRotator,{53.5,53.5,.4},Rim);
-    Piece(Head,Cyl,{0,0,2.5},FRotator::ZeroRotator,{31,31,.4},Wood);
+    Varnish(Piece(Head,Cyl,{0,0,2.5},FRotator::ZeroRotator,{31,31,.4},Wood));
     for(int i=0;i<4;i++){
         const double A=PI*i*.5;
         Piece(Head,Cube,{8*FMath::Cos(A),8*FMath::Sin(A),9},FRotator(0,90*i,0),{16,1.1,1.1},Brass);

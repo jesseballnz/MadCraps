@@ -323,7 +323,12 @@ void Room(ACrapsTableActor* T,int Index)
         Batch->SetCanEverAffectNavigation(false);
         Batch->SetCastShadow(false);
         Batch->ComponentTags.Add(TEXT("PitRoom"));
-        if(Base) if(auto* Mat=Batch->CreateDynamicMaterialInstance(0,Base))
+        const auto Fin=Interiors::Finish(n%int(Interiors::FinishCount));
+        // Real scanned surfaces where a finish is wood or fabric: panelling, seats, carpet.
+        UMaterialInterface* Scan=Fin==Interiors::Walnut?LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"))
+            :(Fin==Interiors::Wine||Fin==Interiors::Violet||Fin==Interiors::Jade)?LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth")):nullptr;
+        if(Scan) Batch->SetMaterial(0,Scan);
+        else if(Base) if(auto* Mat=Batch->CreateDynamicMaterialInstance(0,Base))
             Mat->SetVectorParameterValue(TEXT("Color"),Palette[n%int(Interiors::FinishCount)]);
         Batch->AddInstances(Batches[n],false,false,false);
         Batch->RegisterComponent();

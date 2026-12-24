@@ -14,6 +14,7 @@
 #include "Slots.h"
 #include "House.h"
 #include "BarTV.h"
+#include "RaceFeed.h"
 #include "MediaTexture.h"
 #include "MediaPlayer.h"
 #include "PokerGame.h"
@@ -260,6 +261,19 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
+    RaceFeed::Tick(Step);
+    if(FParse::Param(FCommandLine::Get(),TEXT("RaceTest"))){
+        static int Phase=0; static double T0=0; T0+=Step;
+        const auto& Bd=RaceFeed::Board();
+        auto Log=[&](const TCHAR* Tag){UE_LOG(LogTemp,Display,TEXT("RaceTest %s valid=%d msg='%s' event=%s head='%s' desc='%s' cond='%s' start='%s' runners=%d first='%s'"),Tag,Bd.bValid,*Bd.Message,*Bd.EventId,*Bd.Heading,*Bd.Description,*Bd.Conditions,*Bd.StartAndStatus,Bd.Runners.Num(),Bd.Runners.Num()?*Bd.Runners[0].Name:TEXT(""));};
+        if(Phase==0&&T0>4){Log(TEXT("auto-next"));Phase=1;auto Ids=RaceFeed::EventIds();if(Ids.Num()>2)RaceFeed::SetEvent(Ids[2]);}
+        else if(Phase==1&&T0>5){Log(TEXT("exact-event"));Phase=2;RaceFeed::SetEvent(TEXT("00000000-0000-0000-0000-000000000000"));}
+        else if(Phase==2&&T0>6){Log(TEXT("missing-event-no-substitute"));Phase=3;RaceFeed::SetEvent(FString());RaceFeed::DebugSkew(200);}
+        else if(Phase==3&&T0>8){Log(TEXT("stale-200s"));Phase=4;RaceFeed::DebugSkew(-200);}
+        else if(Phase==4&&T0>10){Log(TEXT("future-200s"));Phase=5;RaceFeed::DebugSkew(0);}
+        else if(Phase==5&&T0>12){Log(TEXT("recovered"));Phase=6;}
+        else if(Phase==6&&T0>13) FPlatformMisc::RequestExit(false);
+    }
     {FString Clip,Words; if(House::TakeLine(Clip,Words)) Cue(Clip,.9f);}
     {   // Table staff chatter: dealer at roulette / poker, host, waitress and punters at the slots.
         static int Last=-2; const int Now=House::Seated()?House::Seat():AtSlots>=0?5:-1;
