@@ -129,19 +129,28 @@ static void BuildPoker(AActor* Root){
     auto Oval=[&](double W,double D,double Top,double H,FLinearColor C){
         return Box(Root,PokerAt+FVector(0,0,Top-H*.5),{W,D,H},C,true);
     };
-    Oval(300,215,18,2,Wine); Oval(287,202,18.3,.35,Gold); Oval(284,199,18.6,.35,Ebony);
+    auto* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
+    auto* Padding=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
+    Oval(300,215,18,2,Wine)->SetMaterial(0,Padding); Oval(287,202,18.3,.35,Gold); Oval(284,199,18.6,.35,Ebony);
     for(int S:{-1,1}){
         Part(Root,Table,{S*59.,0,39},{23,38,41},Wine,true);
         Part(Root,Table,{S*59.,0,21},{31,47,4},Gold,true);
     }
-    Oval(215,129,57,9,Ebony); Oval(219,133,58,1.2,Gold); Oval(221,135,64,6.1,Wine);
+    Oval(215,129,57,9,Ebony)->SetMaterial(0,Walnut); Oval(219,133,58,1.2,Gold); Oval(221,135,64,6.1,Wine)->SetMaterial(0,Padding);
     // Layered rim profiles stop below the cloth; the centre must stay unobstructed.
     Oval(224,138,64.5,1.1,Ebony); Oval(222,136,64.9,.5,Wine);
     Oval(219,133,65.1,.3,FLinearColor(.24,.04,.052)); Oval(216,130,65.25,.2,Wine);
     Oval(202,116,65.42,.2,Ebony); Oval(198,112,65.55,.17,Gold);
     Oval(195,109,65.72,.2,FLinearColor(.008,.115,.089));
-    Oval(140,49,65.81,.12,FLinearColor(.82,.64,.32));
-    Oval(138,47.5,66,.22,FLinearColor(.012,.157,.115));
+    {
+        auto* Print=Box(Root,PokerAt+FVector(0,0,66.1),{195,109,1},Wine);
+        Print->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane")));
+        Print->SetRelativeScale3D(FVector(1.95,1.09,1));
+        Print->SetRelativeRotation(FRotator(0,180,0));
+        if(auto* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_PokerCloth.M_PokerCloth"))) Print->SetMaterial(0,Cloth);
+        else UE_LOG(LogTemp,Error,TEXT("Missing poker cloth material"));
+        Print->SetCastShadow(false);
+    }
     for(int I=0;I<64;++I){
         const double A=I*PI/32.;
         Part(Root,Table,{105*FMath::Cos(A),62*FMath::Sin(A),65.32},{I%4?1.6:3.,.38,.12},Gold,false,
