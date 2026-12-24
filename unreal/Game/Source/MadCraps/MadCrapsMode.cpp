@@ -14,6 +14,7 @@
 #include "Slots.h"
 #include "House.h"
 #include "BarTV.h"
+#include "SportsBar.h"
 #include "RaceFeed.h"
 #include "MediaTexture.h"
 #include "MediaPlayer.h"
@@ -48,6 +49,7 @@ void AMadCrapsMode::StartPlay()
     Super::StartPlay();
     Pit::Build(Table);
     House::Build(Table);
+    SportsBar::Build(Table);
     Cast.Build(Table);
     BetGuests();
     Pit::Room(Table,0);
@@ -227,6 +229,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Wait>4&&Wait-Dt<=4)UE_LOG(LogTemp,Display,TEXT("BarTV 4s playing=%d"),BarTV::Playing());
         if(Wait>12){UE_LOG(LogTemp,Display,TEXT("BarTV 12s playing=%d tex=%d"),BarTV::Playing(),BarTV::Texture()?(int)BarTV::Texture()->GetWidth():-1);FPlatformMisc::RequestExit(false);}
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
     const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
     if(PokerReview && Crossed(.3f))House::Toggle(0);
     const bool FloorTest=FParse::Param(FCommandLine::Get(),TEXT("FloorReview"));
@@ -261,6 +264,7 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
+    SportsBar::Tick(Step);
     RaceFeed::Tick(Step);
     if(FParse::Param(FCommandLine::Get(),TEXT("RaceTest"))){
         static int Phase=0; static double T0=0; T0+=Step;
@@ -355,6 +359,8 @@ void AMadCrapsHUD::Tick(float Dt)
             else if(FilmClock>10.4f){Goal=FVector(100,-375,129);Aim=FRotator(-8,103,0);Fov=83.f;}
             else if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
             else { Goal=FVector(0,330,215); Aim=(FVector(0,545,190)-Goal).Rotation(); Fov=75.f; }
+        }else if(SportsBar::Inside()){
+            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=78.f;
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
@@ -454,6 +460,14 @@ void AMadCrapsHUD::Tick(float Dt)
         auto Frame=[&](float When,const TCHAR* File){if(FilmClock>=When && FilmClock-Step<When)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/File,true,false);};
         Frame(2.f,TEXT("SlotHall.png")); Frame(4.f,TEXT("PokerHall.png")); Frame(6.f,TEXT("WheelHall.png"));
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("BarReview"))){
+        if(FilmClock>=6.f && FilmClock-Step<6.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar0.png"),true,false);
+        if(FilmClock>=7.f && FilmClock-Step<7.f) SportsBar::Look(-60,0);
+        if(FilmClock>=9.f && FilmClock-Step<9.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar1.png"),true,false);
+        if(FilmClock>=10.f && FilmClock-Step<10.f) SportsBar::Look(120,0);
+        if(FilmClock>=12.f && FilmClock-Step<12.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar2.png"),true,false);
+        if(FilmClock>=13.f) FPlatformMisc::RequestExit(false);
+    }
     if(PeopleShot && FilmClock>=8.f && FilmClock-Step<8.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("People.png"),true,false);
     if(PeopleShot && FilmClock>=8.7f && FilmClock-Step<8.7f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishA.png"),true,false);
     if(PeopleShot && FilmClock>=10.1f && FilmClock-Step<10.1f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishB.png"),true,false);
@@ -483,6 +497,18 @@ void AMadCrapsHUD::Tick(float Dt)
         if(House::SpinLeft()>0)return;
         House::ClearPick(S.PlayerBalance);ResultTime=0;
     }
+    if(SportsBar::Inside()){
+        if(Press(EKeys::Escape)||Press(EKeys::B)) SportsBar::Leave();
+        else{
+            if(Press(EKeys::Left)) SportsBar::Look(-8,0);
+            if(Press(EKeys::Right)) SportsBar::Look(8,0);
+            if(Press(EKeys::Up)) SportsBar::Look(0,4);
+            if(Press(EKeys::Down)) SportsBar::Look(0,-4);
+        }
+        if(Press(EKeys::N)){ auto Ids=RaceFeed::EventIds(); if(Ids.Num()){ int I=Ids.Find(RaceFeed::Event()); RaceFeed::SetEvent(Ids[(I+1)%Ids.Num()]); } }
+        return;
+    }
+    if(Elapsed<0 && !House::Seated() && AtSlots<0 && Press(EKeys::B)){ SportsBar::Toggle(); Hover=-1; return; }
     if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
     if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
     if(House::Seat()==0){
@@ -762,10 +788,11 @@ void AMadCrapsHUD::DrawHUD()
             if(!KeysOn) Label(TEXT("F1  controls"),W-70*K,H-12*K,.8f,FLinearColor(.96,.89,.73,.55f));
             else {
                 FString Nav;
-                if(AtSlots>=0) Nav=TEXT("Esc  back to floor   /   S  leave slots   /   G  casino   /   M  sound   /   F1  hide");
+                if(SportsBar::Inside()) Nav=SportsBar::Hint();
+                else if(AtSlots>=0) Nav=TEXT("Esc  back to floor   /   S  leave slots   /   G  casino   /   M  sound   /   F1  hide");
                 else if(House::Seat()==0) Nav=TEXT("Esc  back to floor   /   K  leave poker   /   G  casino   /   M  sound   /   F1  hide");
                 else if(House::Seat()==1) Nav=TEXT("Esc  back to floor   /   O  leave roulette   /   G  casino   /   M  sound   /   F1  hide");
-                else Nav=TEXT("Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   K  poker   /   O  roulette   /   S  slots   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
+                else Nav=TEXT("Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   K  poker   /   O  roulette   /   S  slots   /   B  sports bar   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
                 const float NW=FMath::Min(W/K-20.f,1400.f);
                 DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-30*K,NW*K,26*K);
                 Label(Nav,W*.5,H-17*K,1.0f,FLinearColor(.96,.89,.73,.9f));
