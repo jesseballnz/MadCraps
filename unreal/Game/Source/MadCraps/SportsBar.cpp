@@ -176,8 +176,8 @@ void Build(AActor* Root){
     Box({0,436,40},{410,4,231},FLinearColor(.01,.01,.012));
     TV({100,435,40},196,220,Emissive,1);
     TV({-100,435,40},196,220,Emissive,2);
-    Ink({100,430,-72},FRotator(0,-90,0),TEXT("TRACKSIDE 1"),7,FColor(255,210,120));
-    Ink({-100,430,-72},FRotator(0,-90,0),TEXT("TRACKSIDE 2"),7,FColor(255,210,120));
+    Ink({96,430,-72},FRotator(0,-90,0),TEXT("TS1"),9,FColor(255,210,120));
+    Ink({-96,430,-72},FRotator(0,-90,0),TEXT("TS2"),9,FColor(255,210,120));
     Box({0,442,-80},{410,10,10},Brass);
     Ink({0,-448,10},FRotator(0,90,0),TEXT(""),1,FColor::White);
     // BETMAN race board: native text, fed by RaceFeed. Information only; no odds.
@@ -259,7 +259,8 @@ void Tick(float Dt){
             }
         }
     }
-    if(bInside&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing(1)) BarTV::Start(Owner,1); if(!BarTV::Playing(2)) BarTV::Start(Owner,2); }
+    static float Warm=0; Warm+=Dt;
+    if((bInside||Warm>6.f)&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing(1)) BarTV::Start(Owner,1); if(!BarTV::Playing(2)) BarTV::Start(Owner,2); }
     for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch)) S.M->SetTextureParameterValue(TEXT("Texture"),Tex);
     if(BoardClock>=1.f){
         BoardClock=0;
