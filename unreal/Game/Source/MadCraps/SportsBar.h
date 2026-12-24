@@ -12,4 +12,9 @@ FVector Eye();                  // camera position while inside
 FVector Aim();                  // camera target while inside
 void Look(float Yaw,float Pitch);
 FString Hint();
+bool Darts();                   // dart mode (D in the bar)
+void DartsToggle();
+bool Replaying();
+bool TakeCue(FString& Clip);   // "sfx:name" or a dealer clip name
+void Throw();                   // Space in dart mode
 }

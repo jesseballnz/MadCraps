@@ -265,6 +265,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
     SportsBar::Tick(Step);
+    {FString C; while(SportsBar::TakeCue(C)){ if(C.StartsWith(TEXT("sfx:"))) Sfx(*C.Mid(4),.9f); else Cue(C,.9f,!C.StartsWith(TEXT("guest"))); }}
     RaceFeed::Tick(Step);
     if(FParse::Param(FCommandLine::Get(),TEXT("RaceTest"))){
         static int Phase=0; static double T0=0; T0+=Step;
@@ -360,7 +361,7 @@ void AMadCrapsHUD::Tick(float Dt)
             else if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
             else { Goal=FVector(0,330,215); Aim=(FVector(0,545,190)-Goal).Rotation(); Fov=75.f; }
         }else if(SportsBar::Inside()){
-            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=78.f;
+            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?58.f:78.f;
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
@@ -466,7 +467,12 @@ void AMadCrapsHUD::Tick(float Dt)
         if(FilmClock>=9.f && FilmClock-Step<9.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar1.png"),true,false);
         if(FilmClock>=10.f && FilmClock-Step<10.f) SportsBar::Look(120,0);
         if(FilmClock>=12.f && FilmClock-Step<12.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Bar2.png"),true,false);
-        if(FilmClock>=13.f) FPlatformMisc::RequestExit(false);
+        if(FilmClock>=13.f && FilmClock-Step<13.f){ SportsBar::Look(-60,0); SportsBar::DartsToggle(); }
+        if(FilmClock>=14.f && FilmClock-Step<14.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Dart0.png"),true,false);
+        for(float T:{14.5f,17.5f}) if(FilmClock>=T && FilmClock-Step<T) SportsBar::Throw();
+        if(FilmClock>=15.3f && FilmClock-Step<15.3f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Dart1.png"),true,false);
+        if(FilmClock>=19.5f && FilmClock-Step<19.5f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Dart2.png"),true,false);
+        if(FilmClock>=20.f) FPlatformMisc::RequestExit(false);
     }
     if(PeopleShot && FilmClock>=8.f && FilmClock-Step<8.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("People.png"),true,false);
     if(PeopleShot && FilmClock>=8.7f && FilmClock-Step<8.7f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishA.png"),true,false);
@@ -498,7 +504,10 @@ void AMadCrapsHUD::Tick(float Dt)
         House::ClearPick(S.PlayerBalance);ResultTime=0;
     }
     if(SportsBar::Inside()){
-        if(Press(EKeys::Escape)||Press(EKeys::B)) SportsBar::Leave();
+        if(Press(EKeys::B)||(Press(EKeys::Escape)&&!SportsBar::Darts())) SportsBar::Leave();
+        else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
+        else if(Press(EKeys::D)) SportsBar::DartsToggle();
+        else if(Press(EKeys::SpaceBar)&&SportsBar::Darts()) SportsBar::Throw();
         else{
             if(Press(EKeys::Left)) SportsBar::Look(-8,0);
             if(Press(EKeys::Right)) SportsBar::Look(8,0);

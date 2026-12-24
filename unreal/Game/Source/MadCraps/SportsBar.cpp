@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MediaTexture.h"
+#include "Engine/Texture2D.h"
 namespace SportsBar {
 static const FVector Origin(0,-1500,0);          // far from the casino shell, like the poker and roulette rooms
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
@@ -48,6 +49,92 @@ static void TV(FVector P,float W,float H,UMaterialInterface* Emissive){
     Box(P,{W+6,4,H+6},FLinearColor(.01,.01,.012));
     auto* S=Box(P+FVector(0,-2.6,0),{W,.8,H},FLinearColor::Black,Emissive);
     if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)){ Screens.Add(D); }
+}
+
+// ---------------- Darts: 301 against Rico. Aim marker sways; Space throws. ----------------
+static const FVector BoardC(-536,-250,40);      // board centre on the left wall
+static const float BoardR=40.f;                   // board radius, cm (real 22.5, enlarged to read from the oche)
+static bool bDarts=false; static int YouLeft=301, RicoLeft=301, Thrown=0, TurnStart=301; static float Flight=-1, Sway=0, PauseT=0;
+struct FLate{float T; FString Clip;}; static TArray<FLate> Late;
+static void Say(const TCHAR* Cat,float Delay){ Late.Add({Delay,FString::Printf(TEXT("guestdt_%s%d"),Cat,FMath::RandRange(0,3))}); }
+static float ReplayT=-1; static TArray<FString> Cues; static TWeakObjectPtr<UStaticMeshComponent> LastDart; static FVector HitW;
+static bool bOver=false; static FString Msg=TEXT("Space to throw"), LastRico;
+static FVector FlyFrom,FlyTo; static TWeakObjectPtr<UStaticMeshComponent> Flying,Marker;
+static TArray<TWeakObjectPtr<UStaticMeshComponent>> Stuck;
+static TWeakObjectPtr<UTextRenderComponent> TxtYou,TxtRico,TxtMsg;
+static const int Sector[20]={20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5};
+static int ScoreAt(float U,float V,FString& Label){          // U right, V up, cm from centre
+    const float R=FMath::Sqrt(U*U+V*V)/BoardR;
+    if(R>1.f){ Label=TEXT("miss"); return 0; }
+    if(R<.037f){ Label=TEXT("Bullseye"); return 50; }
+    if(R<.094f){ Label=TEXT("Outer bull"); return 25; }
+    float Ang=FMath::RadiansToDegrees(FMath::Atan2(U,V)); if(Ang<0) Ang+=360.f;
+    const int N=Sector[int(FMath::Fmod(Ang+9.f,360.f)/18.f)%20];
+    if(R>.953f){ Label=FString::Printf(TEXT("Double %d"),N); return N*2; }
+    if(R>.582f&&R<.629f){ Label=FString::Printf(TEXT("Triple %d"),N); return N*3; }
+    Label=FString::FromInt(N); return N;
+}
+static UTexture2D* BoardTexture(){
+    const int S=512; UTexture2D* T=UTexture2D::CreateTransient(S,S,PF_B8G8R8A8);
+    TArray<FColor> Px; Px.SetNumUninitialized(S*S);
+    for(int y=0;y<S;y++) for(int x=0;x<S;x++){
+        const float U=-((x+.5f)/S*2-1), V=-(1-(y+.5f)/S*2), R=FMath::Sqrt(U*U+V*V);
+        FColor C(22,14,10,255);                                   // surround
+        if(R<=1.f){
+            float Ang=FMath::RadiansToDegrees(FMath::Atan2(U,V)); if(Ang<0) Ang+=360.f;
+            const float A=FMath::Fmod(Ang+9.f,360.f); const int K=int(A/18.f)%20; const float Fr=FMath::Fmod(A,18.f);
+            const bool Odd=K&1; const bool Dbl=(R>.953f)||(R>.582f&&R<.629f);
+            if(Dbl) C=Odd?FColor(24,130,62):FColor(200,30,34);
+            else C=Odd?FColor(228,208,160):FColor(18,16,16);
+            if(R<.094f) C=FColor(24,130,62);
+            if(R<.037f) C=FColor(200,30,34);
+            if(R>.094f&&(Fr<.35f||Fr>17.65f)) C=FColor(170,170,175);     // sector wires
+            if(FMath::Abs(R-.953f)<.006f||FMath::Abs(R-.629f)<.006f||FMath::Abs(R-.582f)<.006f||FMath::Abs(R-.094f)<.006f||FMath::Abs(R-.037f)<.004f) C=FColor(170,170,175);
+        }else if(R<1.15f) C=FColor(12,9,8,255);
+        Px[y*S+x]=C;
+    }
+    void* D=T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE); FMemory::Memcpy(D,Px.GetData(),Px.Num()*4);
+    T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource(); return T;
+}
+static void BuildDarts(UMaterialInterface* Emissive,UMaterialInterface* Walnut){
+    Box({-533,BoardC.Y,BoardC.Z},{14,118,118},FLinearColor(.02,.015,.012),Walnut);           // wooden surround
+    UStaticMesh* Plane=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+    auto* B=NewObject<UStaticMeshComponent>(Owner); B->SetupAttachment(Owner->GetRootComponent());
+    B->SetCollisionEnabled(ECollisionEnabled::NoCollision); B->SetStaticMesh(Plane);
+    B->SetRelativeLocation(Origin+FVector(-525.5,BoardC.Y,BoardC.Z)); B->SetRelativeRotation(FRotator(-90,0,0));
+    B->SetRelativeScale3D(FVector(.8f,.8f,.8f)); B->SetCastShadow(false);
+    if(auto* D=B->CreateDynamicMaterialInstance(0,Emissive)){ D->SetTextureParameterValue(TEXT("Texture"),BoardTexture()); }
+    B->RegisterComponent();
+    for(int k=0;k<20;k++){ const float A=FMath::DegreesToRadians(k*18.f);
+        Ink({-525,BoardC.Y-FMath::Sin(A)*BoardR*1.13f,BoardC.Z+FMath::Cos(A)*BoardR*1.13f},FRotator(0,0,0),FString::FromInt(Sector[k]),5.5f,FColor(240,240,240)); }
+    Light({-440,BoardC.Y,BoardC.Z+30},FLinearColor(1,.95,.85),1800,260);
+    Box({-538,-370,40},{6,110,90},FLinearColor(.02,.03,.025));                              // chalkboard
+    Box({-537,-370,40},{4,118,98},FLinearColor(.12,.07,.03),Walnut);
+    Box({-535,-370,40},{2,106,86},FLinearColor(.02,.03,.025));
+    TxtYou=Ink({-533,-370,64},FRotator(0,0,0),TEXT(""),9,FColor(250,250,250));
+    TxtRico=Ink({-533,-370,44},FRotator(0,0,0),TEXT(""),9,FColor(250,220,150));
+    TxtMsg=Ink({-533,-370,22},FRotator(0,0,0),TEXT(""),6,FColor(160,230,170));
+    Marker=Box({-524,BoardC.Y,BoardC.Z},{.8,4,4},FLinearColor(1,.1,.05),nullptr,true); if(Marker.IsValid()) Marker->SetVisibility(false);
+}
+static void ClearDarts(){ for(auto& D:Stuck) if(D.IsValid()) D->DestroyComponent(); Stuck.Reset(); }
+static void NewMatch(){ ClearDarts(); YouLeft=RicoLeft=TurnStart=301; Thrown=0; bOver=false; Msg=TEXT("Space to throw"); LastRico=TEXT(""); }
+static void Refresh(){
+    auto Set=[](TWeakObjectPtr<UTextRenderComponent>& C,const FString& T){ if(C.IsValid()) C->SetText(FText::FromString(T)); };
+    Set(TxtYou,FString::Printf(TEXT("YOU   %d"),YouLeft)); Set(TxtRico,FString::Printf(TEXT("RICO  %d"),RicoLeft));
+    Set(TxtMsg,LastRico.IsEmpty()?Msg:Msg+TEXT("  ")+LastRico);
+}
+static float Gauss(float Sd){ float S=0; for(int i=0;i<6;i++) S+=FMath::FRandRange(-1.f,1.f); return S*Sd*.55f; }
+static void RicoTurn(){
+    int Start=RicoLeft, Left=RicoLeft; FString Log; 
+    for(int i=0;i<3;i++){
+        float U=Gauss(9.5f),V=Gauss(9.5f); FString L; const bool Aim20=Left>60;
+        if(!Aim20&&Left<=40&&Left%2==0){ /* aim at the double */ }
+        const int P=ScoreAt(U,V+(Aim20?BoardR*.6f:0),L);
+        if(Left-P<0||Left-P==1) { Log=TEXT("Rico busts"); Left=Start; break; }
+        Left-=P; if(Left==0){ break; }
+    }
+    if(Left==0){ RicoLeft=0; bOver=true; Msg=TEXT("Rico checks out. You lose"); LastRico=TEXT(""); }
+    else { RicoLeft=Left; LastRico=Log.IsEmpty()?FString::Printf(TEXT("Rico scored %d"),Start-Left):Log; }
 }
 void Build(AActor* Root){
     if(bBuilt||!Root) return; bBuilt=true; Owner=Root;
@@ -103,20 +190,69 @@ void Build(AActor* Root){
     Box({-536,-20,120},{4,300,50},FLinearColor(.0,.0,.0));
     Ink({-531,-20,120},FRotator(0,0,0),TEXT("SPORTS BAR"),30,FColor(255,70,110));
     Light({-500,-20,120},FLinearColor(1,.15,.35),2200,520);
+    BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
-void Toggle(){ bInside=!bInside; if(bInside){ Yaw=0; Pitch=-4; } }
-void Leave(){ bInside=false; }
-FVector Eye(){ return Origin+FVector(0,-380,95); }
+void Toggle(){ bDarts=false; bInside=!bInside; if(bInside){ Yaw=0; Pitch=-4; } }
+void Leave(){ bInside=false; bDarts=false; }
+bool Darts(){ return bDarts; }
+void DartsToggle(){ bDarts=!bDarts; if(bDarts&&(bOver||Thrown==0)) NewMatch(); if(Marker.IsValid()) Marker->SetVisibility(bDarts); Refresh(); }
+static FVector Hit;   // last resolved hit relative to board centre
+bool Replaying(){ return bDarts&&ReplayT>=0; }
+bool TakeCue(FString& C){ if(Cues.IsEmpty()) return false; C=Cues[0]; Cues.RemoveAt(0); return true; }
+void Throw(){
+    if(!bDarts||Flight>=0||PauseT>0||ReplayT>=0) return;
+    if(bOver){ NewMatch(); Refresh(); return; }
+    Hit=FVector(0,Sway>-1e8?FMath::Sin(Clock*1.7f)*30.f+Gauss(2.2f):0,FMath::Sin(Clock*2.3f+1.f)*24.f+Gauss(2.2f));
+    FlyFrom=Origin+FVector(-340,-290,40); FlyTo=Origin+BoardC+FVector(10.5f,Hit.Y,Hit.Z); Flight=0;
+    auto* D=Box({0,0,0},{16,1.4,1.4},FLinearColor(.75,.75,.8)); Flying=D; Stuck.Add(D);
+}
+FVector Eye(){ if(bDarts&&ReplayT>=0) return HitW+FVector(70,-85,8); return bDarts?Origin+FVector(-340,-290,46):Origin+FVector(0,-380,95); }
 FVector Aim(){
+    if(bDarts&&ReplayT>=0) return HitW+FVector(-30,0,0);
+    if(bDarts) return Origin+FVector(-536,-290,40);
     const FRotator R(Pitch,Yaw+90,0);
     return Eye()+R.Vector()*400.;
 }
 void Look(float dY,float dP){ Yaw=FMath::Clamp(Yaw+dY,-70.f,70.f); Pitch=FMath::Clamp(Pitch+dP,-25.f,25.f); }
-FString Hint(){ return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
+    for(int i=Late.Num()-1;i>=0;i--){ Late[i].T-=Dt; if(Late[i].T<=0){ Cues.Add(Late[i].Clip); Late.RemoveAt(i); } }
+    if(bDarts){
+        if(Marker.IsValid()&&ReplayT<0){ Marker->SetRelativeLocation(Origin+FVector(-524,BoardC.Y+FMath::Sin(Clock*1.7f)*30.f,BoardC.Z+FMath::Sin(Clock*2.3f+1.f)*24.f)); Marker->SetVisibility(Flight<0&&PauseT<=0&&!bOver); }
+        if(ReplayT>=0&&Marker.IsValid()) Marker->SetVisibility(false);
+        if(PauseT>0){ PauseT-=Dt; if(PauseT<=0&&!bOver){ RicoTurn(); if(bOver) Cues.Add(TEXT("dt_ricowin")); else Msg=TEXT("Your turn"); Thrown=0; TurnStart=YouLeft; Refresh(); } }
+        if(ReplayT>=0){
+            ReplayT+=Dt; const float T=FMath::Clamp(ReplayT/.55f,0.f,1.f);
+            if(LastDart.IsValid()){ FVector P=FMath::Lerp(FlyFrom,FlyTo,T); P.Z+=FMath::Sin(T*PI)*14.f; if(T>=1.f) P=FlyTo-FVector(2,0,0); LastDart->SetRelativeLocation(P); }
+            if(ReplayT>1.7f){ ReplayT=-1; if(Thrown>=3&&!bOver){ PauseT=1.6f; LastRico=TEXT("Rico steps up"); Cues.Add(TEXT("dt_rico")); Say(TEXT("rico"),2.2f); } }
+        }
+        if(Flight>=0){
+            Flight+=Dt/.35f;
+            if(Flying.IsValid()){
+                const float T=FMath::Min(Flight,1.f); FVector P=FMath::Lerp(FlyFrom,FlyTo,T); P.Z+=FMath::Sin(T*PI)*14.f;
+                Flying->SetRelativeLocation(P);
+            }
+            if(Flight>=1.f){
+                Flight=-1; FString L; const int Pts=ScoreAt(-Hit.Y,Hit.Z,L); Thrown++;
+                if(Flying.IsValid()){ Flying->SetRelativeLocation(FlyTo-FVector(2,0,0)); LastDart=Flying; }
+                Cues.Add(TEXT("sfx:knock"));
+                const int After=YouLeft-Pts; bool Bust=false;
+                if(After<0||After==1){ Bust=true; YouLeft=TurnStart; Msg=FString::Printf(TEXT("%s: BUST"),*L); Thrown=3; Cues.Add(TEXT("dt_bust")); }
+                else { YouLeft=After; Msg=FString::Printf(TEXT("%s  %d"),*L,Pts);
+                    if(After==0){ bOver=true; Msg=TEXT("GAME SHOT! You win. Space = rematch"); Cues.Add(TEXT("dt_shot")); }
+                    else Cues.Add(Pts==50?TEXT("dt_bull"):Pts==25?TEXT("dt_outer"):Pts==0?TEXT("dt_miss"):FString::Printf(TEXT("dt_%d"),Pts)); }
+                (void)Bust; HitW=FlyTo; ReplayT=0;
+                if(After==0) Say(TEXT("shot"),1.4f); else if(Bust) Say(TEXT("bust"),1.2f);
+                else if(Pts==50) Say(TEXT("bull"),1.3f); else if(L.StartsWith(TEXT("Triple"))) Say(TEXT("tre"),1.3f);
+                else if(L.StartsWith(TEXT("Double"))) Say(TEXT("dbl"),1.3f); else if(Pts==0) Say(TEXT("miss"),1.0f);
+                else if(Pts>=40) Say(TEXT("big"),1.3f); else if(Pts<=5) Say(TEXT("low"),1.2f);
+                Refresh();
+            }
+        }
+    }
     if(bInside&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing()) BarTV::Start(Owner,1); }
     if(UMediaTexture* Tex=BarTV::Texture()) for(auto& S:Screens) if(S.IsValid()) S->SetTextureParameterValue(TEXT("Texture"),Tex);
     if(BoardClock>=1.f){
