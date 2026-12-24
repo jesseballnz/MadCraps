@@ -135,6 +135,21 @@ void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
     FTimerHandle Stop;
     GetWorldTimerManager().SetTimer(Stop,FTimerDelegate::CreateWeakLambda(Audio,[Audio](){Audio->Stop();}),Wave->Duration+.05f,false);
 }
+void AMadCrapsHUD::Sfx(const TCHAR* Name,float Level)
+{
+    if(Muted) return;
+    static TMap<FString,TArray<uint8>> Cache;
+    auto& Data=Cache.FindOrAdd(Name);
+    if(Data.IsEmpty()) FFileHelper::LoadFileToArray(Data,*(FPaths::ProjectSavedDir()/TEXT("Sfx")/(FString(Name)+TEXT(".pcm"))));
+    if(Data.IsEmpty()) return;
+    auto* Wave=NewObject<USoundWaveProcedural>(this);
+    Wave->SetSampleRate(24000); Wave->NumChannels=1; Wave->Duration=Data.Num()/48000.f;
+    Wave->QueueAudio(Data.GetData(),Data.Num());
+    auto* Audio=UGameplayStatics::SpawnSound2D(this,Wave,Level);
+    if(!Audio) return;
+    FTimerHandle Stop;
+    GetWorldTimerManager().SetTimer(Stop,FTimerDelegate::CreateWeakLambda(Audio,[Audio](){Audio->Stop();}),Wave->Duration+.05f,false);
+}
 namespace PitBook
 {
 using Z=ECrapsBetZone;
@@ -239,13 +254,30 @@ void AMadCrapsHUD::Tick(float Dt)
             SlotBusy=false;ResultTime=3.f;
             S.PlayerBalance+=Pulse.WinCents/100.f;
             Call=Pulse.WinCents?FString::Printf(TEXT("Slots paid $%.2f"),Pulse.WinCents/100.f):FString(TEXT("Slots   /   no line"));
-            if(Pulse.WinCents) Cue(TEXT("pay"),.5f);
+            if(Pulse.WinCents){ Cue(TEXT("pay"),.5f); Sfx(Pulse.WinCents>=Pulse.StakeCents*20&&Pulse.StakeCents>0?TEXT("slot_jackpot"):TEXT("slot_win"),.8f); }
+            else Sfx(TEXT("slot_lose"),.5f);
         }
     }
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
     {FString Clip,Words; if(House::TakeLine(Clip,Words)) Cue(Clip,.9f);}
-    if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;}
+    {   // Table staff chatter: dealer at roulette / poker, host, waitress and punters at the slots.
+        static int Last=-2; const int Now=House::Seated()?House::Seat():AtSlots>=0?5:-1;
+        if(Now!=Last){ Last=Now; if(Now==1) Cue(TEXT("rl_open"),.8f,true); else if(Now==0) Cue(TEXT("pk_chat"),.7f,true); StaffChat=9.f+FMath::FRand()*6.f; SlotChat=7.f; }
+        if(Now>=0){
+            StaffChat-=Step;
+            if(StaffChat<=0){
+                StaffChat=12.f+FMath::FRand()*10.f;
+                if(Now==1&&House::SpinLeft()<=0) Cue(FMath::RandBool()?TEXT("rl_again"):TEXT("rl_open"),.7f,true);
+                else if(Now==0) Cue(TEXT("pk_chat"),.65f,true);
+                else if(Now==5){
+                    const TCHAR* Who[]={TEXT("host"),TEXT("waitress"),TEXT("player")};
+                    Cue(FString::Printf(TEXT("guestsl_%s%d"),Who[FMath::RandRange(0,2)],FMath::RandRange(0,3)),.5f);
+                }
+            }
+        }
+    }
+    if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;Sfx(TEXT("roulette_ball"),.7f);Sfx(TEXT("roulette_win"),.5f);Cue(FString::Printf(TEXT("rl_num%d"),House::LastSpin()),.8f,true);StaffChat=6.f+FMath::FRand()*5;}
     if(House::Seated()||AtSlots>=0){
         if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals))SalonZoom=FMath::Min(12.f,SalonZoom+3);
         if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen))SalonZoom=FMath::Max(-12.f,SalonZoom-3);
@@ -482,6 +514,14 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Move>=0){
             const float Prior=S.PlayerBalance;
             House::Act(Move,PokerUnit,S.PlayerBalance,Call);
+            const int St=House::TableHand().Stage;
+            if(Move==House::Deal && St!=0 && St!=7){ Sfx(TEXT("card_shuffle"),.55f); Sfx(TEXT("card_deal"),.7f); Cue(TEXT("pk_deal"),.75f,true); }
+            else if(Move==House::Fold) Sfx(TEXT("fold_toss"),.7f);
+            else if(Move==House::Call||Move==House::Raise) Sfx(TEXT("chips_push"),.7f);
+            else if(Move==House::Left||Move==House::Right) Sfx(TEXT("ui_click"),.5f);
+            if(St==7 && Prior<S.PlayerBalance) Sfx(TEXT("chips_win"),.8f);
+            else if(St>=2&&St<=4) Sfx(TEXT("card_flip"),.6f);
+            if(St!=PrevStage){ if(St==2)Cue(TEXT("pk_flop"),.75f,true); else if(St==3)Cue(TEXT("pk_turn"),.75f,true); else if(St==4)Cue(TEXT("pk_river"),.75f,true); else if(St==5)Cue(TEXT("pk_draw"),.75f,true); else if(St==7)Cue(Prior<S.PlayerBalance?TEXT("pk_win"):TEXT("pk_lose"),.75f,true); PrevStage=St; }
             if(Prior!=S.PlayerBalance)Cue(Prior>S.PlayerBalance?TEXT("chip"):TEXT("pay"),.44f);
         }
         return;
@@ -508,7 +548,7 @@ void AMadCrapsHUD::Tick(float Dt)
             UE_LOG(LogTemp,Display,TEXT("Multi %s rack %.2f"),*House::Glass(),S.PlayerBalance);
         }
         if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(SalonReview && Crossed(4.35f))){
-            House::Act(House::Deal,Chip,S.PlayerBalance,Call);ResultTime=3.f;WheelHold=0;return;
+            House::Act(House::Deal,Chip,S.PlayerBalance,Call);ResultTime=3.f;WheelHold=0;if(House::SpinLeft()>0){Sfx(TEXT("roulette_spin"),.8f);Cue(TEXT("rl_nomore"),.8f,true);}return;
         }
     }
     if(House::Seated()){
@@ -517,7 +557,7 @@ void AMadCrapsHUD::Tick(float Dt)
         else if(Press(EKeys::Right)) House::Act(House::Right,Chip,S.PlayerBalance,Call);
         else if(Press(EKeys::Up)) House::Act(House::Up,Chip,S.PlayerBalance,Call);
         else if(Press(EKeys::Down)) House::Act(House::Down,Chip,S.PlayerBalance,Call);
-        else if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)) House::Act(House::Deal,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)){ House::Act(House::Deal,Chip,S.PlayerBalance,Call); if(House::SpinLeft()>0){Sfx(TEXT("roulette_spin"),.8f);Cue(TEXT("rl_nomore"),.8f,true);} }
         else if(Press(EKeys::F)) House::Act(House::Fold,Chip,S.PlayerBalance,Call);
         else if(Press(EKeys::C) && House::Seat()==0) House::Act(House::Call,Chip,S.PlayerBalance,Call);
         else if(Press(EKeys::R)) House::Act(House::Raise,Chip,S.PlayerBalance,Call);
@@ -542,7 +582,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::Down)) SlotLine=FMath::Max(100,SlotLine-100);
         if(AtSlots>=0 && (Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(Hit&&Floor::HitSpin(AtSlots,RayOrigin,RayDir))||(FloorTest&&(Crossed(13.1f)||Crossed(16.f)||Crossed(21.f)))||(SalonReview && Crossed(13.4f)&&Floor::HitSpin(AtSlots,Mode->TableCamera->GetActorLocation(),(FVector(-305,407,8)-Mode->TableCamera->GetActorLocation()).GetSafeNormal())))){
             FString Note;
-            if(Floor::Spin(AtSlots,S.PlayerBalance,SlotLine,Note)){SlotBusy=true;Call=Note;}
+            if(Floor::Spin(AtSlots,S.PlayerBalance,SlotLine,Note)){SlotBusy=true;Call=Note;Sfx(TEXT("slot_button"),.6f);Sfx(TEXT("reel_spin"),.7f);}
             else if(!Note.IsEmpty()) Call=Note;
             ResultTime=2.f;
         }
@@ -609,7 +649,8 @@ void AMadCrapsHUD::Tick(float Dt)
             const TCHAR* Event=Result.Outcome==O::PointSet?TEXT("point"):Result.Outcome==O::PointHit?TEXT("made"):TEXT("");
             Voice=FString::Printf(TEXT("%s%s%d"),A==B?TEXT("hard"):TEXT("easy"),Event,Total);
         }
-        if(LastNet>0) Cue(TEXT("pay"),.46f);
+        if(LastNet>0){ Cue(TEXT("pay"),.46f); Sfx(TEXT("crowd_cheer"),.55f); Sfx(TEXT("chips_win"),.5f); }
+        if(Result.Outcome==O::SevenOut||Result.Outcome==O::CrapsOut) Sfx(TEXT("crowd_groan"),.5f);
         Cue(Voice,.74f,true);
         return;
     }
@@ -648,7 +689,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const float BeforeTake=S.PlayerBalance;
     if(Take?S.RemoveBet(Zone):S.PlaceBet(Zone,Chip)){
         if(!Take) PreferredSpots.Add(Zone,Slot);
-        Pit::Stack(S,PreferredSpots); Cue(TEXT("chip"),.68f);
+        Pit::Stack(S,PreferredSpots); Cue(TEXT("chip"),.68f); Sfx(TEXT("chips_stack"),.45f);
         Call=FString(Take?TEXT("Removed   /   "):TEXT("Bet   /   "))+Spot.Name;
         if(Take){Call=FString::Printf(TEXT("$%.2f returned to rack"),S.PlayerBalance-BeforeTake);ResultTime=2;}
     }else if(Take){Call=TEXT("No removable chip here");ResultTime=2;}

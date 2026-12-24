@@ -57,6 +57,9 @@ public:
     TArray<int32> History;
     TArray<TWeakObjectPtr<class UAudioComponent>> Voices;
     void Cue(FString Name,float Level=1.f,bool Dealer=false);
+    void Sfx(const TCHAR* Name,float Level=.8f);
+    int PrevStage=0;
+    float StaffChat=8.f, SlotChat=14.f;
     void Bed(float Dt,const FString& Want);
     TWeakObjectPtr<UAudioComponent> BedAudio;
     FString BedName; float BedFade=0.f; TArray<uint8> BedData; TWeakObjectPtr<class USoundWaveProcedural> BedWave;

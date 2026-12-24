@@ -19,4 +19,5 @@ bool TakeLine(FString& Clip,FString& Text);
 FString Subtitle();
 FVector Lens();
 FString Glass();
+int LastSpin();
 }

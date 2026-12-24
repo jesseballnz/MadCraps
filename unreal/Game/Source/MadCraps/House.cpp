@@ -355,6 +355,7 @@ bool TakeLine(FString& Clip,FString& Text){
     if(PendingClip.IsEmpty()) return false;
     Clip=PendingClip; Text=SayText; PendingClip.Empty(); return true;
 }
+int LastSpin(){return WheelN?WheelHist[0]:-1;}
 FString Subtitle(){ return SayLeft>0?SayText:FString(); }
 FVector Lens(){
     // Mode adds a fixed eye offset and smooths the actual camera. Move the
