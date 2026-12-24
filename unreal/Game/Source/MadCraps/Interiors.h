@@ -163,10 +163,10 @@ template<class Sink> void Furnish(int Room,Sink Emit){
     }
     if(Room==0){
         // Downtown: warm ribbed surround with an aquarium visible across the pit.
-        Put(Box,Walnut,0,578,44,373,44,231);
+        Put(Box,Walnut,0,578,114,373,44,371);
         Put(Box,Brass,0,552,49,352,7,174);
-        Put(Box,Ink,0,547,49,343,5,166);
-        Put(Box,Azure,0,542,49,335,6,157);
+        Put(Box,Ink,0,547,121,343,5,299);
+        Put(Box,Azure,0,542,121,335,6,299);
         for(int k=-7;k<=7;k++){
             Put(Box,Brass,k*23,540,147,4,6,20);
             Put(Orb,Ice,k*23,535,148,6,7,6);

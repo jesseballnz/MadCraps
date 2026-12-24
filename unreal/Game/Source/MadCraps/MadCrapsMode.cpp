@@ -354,7 +354,7 @@ void AMadCrapsHUD::Tick(float Dt)
             else if(FilmClock<7.f){Goal=FVector(560,-370,242);Aim=FRotator(-22.5,90,0);Fov=72.f;}
             else if(FilmClock>10.4f){Goal=FVector(100,-375,129);Aim=FRotator(-8,103,0);Fov=83.f;}
             else if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
-            else { Goal=FVector(0,-20,130); Aim=(FVector(0,530,58)-Goal).Rotation(); Fov=34.f; }
+            else { Goal=FVector(0,330,215); Aim=(FVector(0,545,190)-Goal).Rotation(); Fov=75.f; }
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
