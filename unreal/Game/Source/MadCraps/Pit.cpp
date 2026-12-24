@@ -378,6 +378,7 @@ void Room(ACrapsTableActor* T,int Index)
     Shape({0,-170,-89.4},{220,70,.3},F.Trim);
     Shape({0,-170,-89.2},{160,36,.25},Motif[Index]);
     Aquarium::Populate(Index==0?T:nullptr);
+    if(Index==0) Aquarium::PopulateBar(T,FVector(-395,-1610,-103));   // sports-bar tank school
 }
 void TickLife(float Dt){
     Aquarium::Tick(Dt);

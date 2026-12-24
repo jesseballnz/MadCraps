@@ -15,7 +15,7 @@ static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=fal
 static float Yaw=0, Pitch=-4, Clock=0, BoardClock=9;
 static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],Clockwall;
 struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; };
-static TArray<FScreen> Screens;
+static TArray<FScreen> Screens; static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr; static TWeakObjectPtr<UStaticMeshComponent> FullScr; static int FullIdx=-1, BigMode=0;
 static AActor* Owner=nullptr;
 
 static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterialInterface* Mat=nullptr,bool Round=false){
@@ -46,10 +46,11 @@ static void Light(FVector P,FLinearColor C,float Intensity=2600,float Radius=700
     L->RegisterComponent();
 }
 // A television: black bezel plus a screen that shows the live Trackside texture.
-static void TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch=1){
+static UStaticMeshComponent* TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch=1){
     Box(P,{W+6,4,H+6},FLinearColor(.01,.01,.012));
     auto* S=Box(P+FVector(0,-2.6,0),{W,.8,H},FLinearColor::Black,Emissive);
     if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)){ Screens.Add({D,Ch}); }
+    return S;
 }
 
 // ---------------- Darts: 301 against Rico. Aim marker sways; Space throws. ----------------
@@ -160,8 +161,8 @@ void Build(AActor* Root){
     Box({-300,160,-42},{420,70,96},Dark,Walnut);
     Box({-300,160,10},{440,90,8},Dark,Walnut);
     Box({-300,125,14},{430,24,6},FLinearColor(.18,.05,.03),Leather);
-    Box({-300,320,70},{420,18,240},Dark,Walnut);                           // back bar
-    for(int k=0;k<14;k++) Box({-480+k*28,310,40+(k%3)*30},{7,7,26},FLinearColor(.7+.02*k,.45,.1),nullptr,true); // bottles
+    Box({-340,-425,70},{300,18,240},Dark,Walnut);                           // back bar
+    for(int k=0;k<14;k++) Box({-490+k*21,-415,40+(k%3)*30},{7,7,26},FLinearColor(.7+.02*k,.45,.1),nullptr,true); // bottles
     for(int k=0;k<7;k++){ Box({-470+k*55,92,-40},{26,26,6},Brass,nullptr,true); Box({-470+k*55,92,-62},{4,4,60},Brass,nullptr,true); Box({-470+k*55,92,-26},{30,30,10},FLinearColor(.25,.04,.03),Leather,true); }
     // Tables and chairs in the middle: leather booths down the right wall.
     for(int k=0;k<4;k++){
@@ -171,11 +172,10 @@ void Build(AActor* Root){
     }
     // Screens: two TVs on the back wall, one big screen, plus the BETMAN race board.
     TV({400,436,80},210,118,Emissive);
-    TV({-400,436,80},210,118,Emissive,2);
     // Centre screen: TS1 | TS2 multiview.
     Box({0,436,40},{410,4,231},FLinearColor(.01,.01,.012));
-    TV({100,435,40},196,220,Emissive,1);
-    TV({-100,435,40},196,220,Emissive,2);
+    SplitScr.Add(TV({100,435,40},196,220,Emissive,1)); SplitScr.Add(TV({-100,435,40},196,220,Emissive,2));
+    FullScr=TV({0,435,40},396,220,Emissive,1); FullIdx=Screens.Num()-1; FullScr->SetVisibility(false);
     Ink({96,430,-72},FRotator(0,-90,0),TEXT("TS1"),9,FColor(255,210,120));
     Ink({-96,430,-72},FRotator(0,-90,0),TEXT("TS2"),9,FColor(255,210,120));
     Box({0,442,-80},{410,10,10},Brass);
@@ -196,6 +196,27 @@ void Build(AActor* Root){
     Box({-536,-20,120},{4,300,50},FLinearColor(.0,.0,.0));
     Ink({-531,-20,120},FRotator(0,0,0),TEXT("SPORTS BAR"),30,FColor(255,70,110));
     Light({-500,-20,120},FLinearColor(1,.15,.35),2200,520);
+    // Built-in aquarium at the far end of the back wall, above counter height. Fish come from Aquarium::PopulateBar.
+    {
+        const float CX=-395, Z=45;
+        Box({CX,408,Z-68},{286,70,52},Dark,Walnut);                                  // cabinet
+        Box({CX,408,Z-41},{292,76,4},Brass);                                         // brass trim
+        Box({CX,408,Z+152},{292,76,22},Dark,Walnut);                                 // hood
+        Box({CX-141,408,Z+56},{10,70,190},Dark,Walnut); Box({CX+141,408,Z+56},{10,70,190},Dark,Walnut);
+        Box({CX,437,Z+56},{272,3,186},FLinearColor(.0,.09,.14));                     // deep-water back panel
+        Box({CX,424,Z-34},{272,60,8},FLinearColor(.78,.66,.42));                     // sand bed
+        Box({CX,408,Z+134},{272,60,3},FLinearColor(.6,.85,1.0),Emissive);            // lit water surface under the hood
+        const FLinearColor Rock(.12,.11,.10);
+        Box({CX-90,410,Z-24},{52,34,28},Rock); Box({CX-68,404,Z-12},{30,24,26},Rock); Box({CX+72,418,Z-22},{58,36,32},Rock); Box({CX+98,410,Z-8},{30,26,24},Rock);
+        const FLinearColor Cor[5]={FLinearColor(1,.25,.2),FLinearColor(1,.55,.15),FLinearColor(.9,.2,.55),FLinearColor(.55,.25,.9),FLinearColor(.95,.8,.2)};
+        for(int k=0;k<9;k++){ const float X=CX-112+k*28.f; const float H=24.f+(k*37%5)*8.f;
+            Box({X,418+(k%3)*4.f,Z-30+H*.5f},{6,6,H},Cor[k%5],nullptr,true);
+            Box({X+5,420,Z-30+H*.8f},{4,4,H*.55f},Cor[(k+2)%5],nullptr,true);
+            Box({X-5,416,Z-30+H*.7f},{4,4,H*.5f},Cor[(k+3)%5],nullptr,true); }
+        for(int k=0;k<7;k++) Box({CX-120+k*40.f,430,Z-34+(30+(k*17%4)*14)*.5f},{3,3,30.f+(k*17%4)*14.f},FLinearColor(.05,.5,.16),nullptr,true);   // weed
+        Light({CX,400,Z+60},FLinearColor(.45,.8,1.0),2600,330);
+        Light({CX,410,Z-10},FLinearColor(.2,.55,1.0),1400,200);
+    }
     BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
@@ -221,7 +242,8 @@ FVector Aim(){
     return Eye()+R.Vector()*400.;
 }
 void Look(float dY,float dP){ Yaw=FMath::Clamp(Yaw+dY,-70.f,70.f); Pitch=FMath::Clamp(Pitch+dP,-25.f,25.f); }
-FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   N  next race   /   M  sound   /   F1  hide"); }
+void Channel(){ BigMode=(BigMode+1)%3; if(FullScr.IsValid()) FullScr->SetVisibility(BigMode>0); for(auto& W:SplitScr) if(W.IsValid()) W->SetVisibility(BigMode==0); if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1; }
+FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;

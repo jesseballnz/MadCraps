@@ -514,6 +514,7 @@ void AMadCrapsHUD::Tick(float Dt)
             if(Press(EKeys::Up)) SportsBar::Look(0,4);
             if(Press(EKeys::Down)) SportsBar::Look(0,-4);
         }
+        if(Press(EKeys::T)&&!SportsBar::Darts()) SportsBar::Channel();
         if(Press(EKeys::N)){ auto Ids=RaceFeed::EventIds(); if(Ids.Num()){ int I=Ids.Find(RaceFeed::Event()); RaceFeed::SetEvent(Ids[(I+1)%Ids.Num()]); } }
         return;
     }
