@@ -11,7 +11,8 @@ struct Motion {
     bool Sound;
 };
 struct Patron {
-    FVector Base,Shoulder,Rest;
+    FVector Base,Shoulder,Rest,Mouth;
+    TWeakObjectPtr<UStaticMeshComponent> Glass,Cigarette,Smoke[3];
     TWeakObjectPtr<UStaticMeshComponent> Upper,Lower,Hand,Head;
     TArray<Motion> Moves;
     TMap<ECrapsBetZone,float> Prior;

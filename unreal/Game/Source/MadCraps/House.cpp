@@ -17,7 +17,9 @@ static Cards::Card Hole[4][4], Board[5], Draw[4][5];
 static int Drawn[4]={}, Streets=0;
 static uint64_t Rng=0xC0FFEEULL;
 static TWeakObjectPtr<UTextRenderComponent> FeltCards[4][5], BoardText[5], Status, WheelRead[16], CrapsRead[12];
-static TWeakObjectPtr<UStaticMeshComponent> BallMesh;
+static TWeakObjectPtr<UStaticMeshComponent> BallMesh, SpinCell[8], PokerGlass, PokerSmoke[3];
+static TWeakObjectPtr<UTextRenderComponent> SpinRead[8];
+static float RoomLife=0;
 static TWeakObjectPtr<USceneComponent> WheelHead;
 static FVector WheelCenter;
 static float SpinYaw=0;
@@ -59,6 +61,16 @@ static UTextRenderComponent* InkOn(AActor* Owner,USceneComponent* Parent,FVector
     L->SetCollisionEnabled(ECollisionEnabled::NoCollision); L->SetCastShadow(false);
     L->RegisterComponent();
     return L;
+}
+static void RefreshSpins(){
+    for(int i=0;i<8;i++){
+        if(!SpinRead[i].IsValid()) continue;
+        if(i>=WheelN){ SpinRead[i]->SetText(FText::GetEmpty()); continue; }
+        const int V=WheelHist[i];
+        SpinRead[i]->SetText(FText::FromString(V==37?TEXT("00"):FString::FromInt(V)));
+        if(SpinCell[i].IsValid()) if(auto* Mat=Cast<UMaterialInstanceDynamic>(SpinCell[i]->GetMaterial(0)))
+            Mat->SetVectorParameterValue(TEXT("Color"), Wheel::Green(V)?FLinearColor(.05,.46,.16):Wheel::IsRed(V)?FLinearColor(.62,.04,.05):FLinearColor(.02,.015,.018));
+    }
 }
 static void PaintHistory(TWeakObjectPtr<UTextRenderComponent> Slots[], const int* Hist, int N, int Cap){
     FString Line;
@@ -123,12 +135,52 @@ void Build(AActor* Root){
         L->SetRelativeLocation(P); L->SetLightColor(C); L->SetIntensity(1400); L->SetAttenuationRadius(420);
         L->SetCastShadows(false); L->RegisterComponent();
     };
-    Box(Root,PokerAt+FVector(0,0,62),{210,120,8},Wood);
-    Box(Root,PokerAt+FVector(0,0,66.6),{176,86,1.1},Felt);
-    Box(Root,PokerAt+FVector(0,48,68),{188,6,3},Brass);
-    Box(Root,PokerAt+FVector(0,-48,68),{188,6,3},Brass);
-    Box(Root,PokerAt+FVector(92,0,68),{6,92,3},Brass);
-    Box(Root,PokerAt+FVector(-92,0,68),{6,92,3},Brass);
+    Box(Root,PokerAt+FVector(0,0,18),{280,200,2},FLinearColor(.22,.04,.05));
+    for(int x=-3;x<=3;x++) for(int y=-2;y<=2;y++)
+        Box(Root,PokerAt+FVector(x*36.f,y*32.f,19.2f),{14,14,.35},(x+y)%2?FLinearColor(.55,.1,.08):FLinearColor(.72,.52,.18));
+    Box(Root,PokerAt+FVector(0,0,40),{210,128,8},Wood,true);
+    for(const FVector Leg: {FVector(70,40,28),FVector(-70,40,28),FVector(70,-40,28),FVector(-70,-40,28)})
+        Box(Root,PokerAt+Leg,{8,8,36},FLinearColor(.1,.03,.02),true);
+    Box(Root,PokerAt+FVector(0,0,63.6),{198,116,1.4},Brass,true);
+    Box(Root,PokerAt+FVector(0,0,65.2),{176,98,1.5},Felt,true);
+    Box(Root,PokerAt+FVector(0,0,65.7),{132,70,1.15},FLinearColor(.018,.15,.08),true);
+    for(int i=0;i<40;i++){
+        const float A=i/40.f*2.f*PI;
+        Box(Root,PokerAt+FVector(FMath::Cos(A)*78,FMath::Sin(A)*44,64.6),{9,2.6,.55},Brass);
+        Box(Root,PokerAt+FVector(FMath::Cos(A)*68,FMath::Sin(A)*37,66.5),{5.2,1.05,.28},FLinearColor(.86,.74,.38));
+    }
+    Box(Root,PokerAt+FVector(0,6,66.55),{108,1.15,.28},FLinearColor(.86,.74,.38));
+    Ink(Root,PokerAt+FVector(0,4,67.4),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("BET"),4.2f,FColor(232,196,110));
+    for(int s=0;s<8;s++){
+        const float A=s/8.f*2.f*PI;
+        const FVector Seat=PokerAt+FVector(FMath::Cos(A)*96,FMath::Sin(A)*58,0);
+        Box(Root,Seat+FVector(0,0,48),{28,28,4},Brass,true);
+        Box(Root,Seat+FVector(0,0,54),{24,24,10},Cloth,true);
+        Box(Root,Seat+FVector(-FMath::Cos(A)*12,-FMath::Sin(A)*12,70),{22,6,16},Cloth);
+        Box(Root,Seat+FVector(0,0,36),{4,4,28},FLinearColor(.1,.03,.02),true);
+    }
+    const FLinearColor Denom[]={{.72,.04,.04},{.04,.16,.55},{.04,.42,.16},{.08,.06,.1},{.9,.86,.74}};
+    for(int c=0;c<5;c++){
+        const FVector Stack=PokerAt+FVector(-28.f+c*14.f,36,67);
+        for(int n=0;n<7;n++){
+            const FVector P=Stack+FVector(0,0,n*.85f);
+            Box(Root,P,{4.4,4.4,.7},Denom[c],true);
+            if(n==6){
+                Box(Root,P+FVector(0,0,.28),{2.1,2.1,.12},FLinearColor(.92,.78,.42),true);
+                for(int s=0;s<6;s++){
+                    const float A=s/6.f*2.f*PI;
+                    Box(Root,P+FVector(FMath::Cos(A)*1.9f,FMath::Sin(A)*1.9f,0),{.5,.85,.6},FLinearColor(.95,.9,.7));
+                }
+            }
+        }
+    }
+    Box(Root,PokerAt+FVector(48,-28,67.2),{7,5,.4},FLinearColor(.92,.9,.84));
+    Ink(Root,PokerAt+FVector(48,-28,67.6),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("D"),2.2f,FColor(20,16,12));
+    PokerGlass=Box(Root,PokerAt+FVector(46,-18,72),{5.4,5.4,8.5},FLinearColor(.62,.78,.86),true);
+    Box(Root,PokerAt+FVector(46,-18,71.2),{4.2,4.2,4.2},FLinearColor(.72,.38,.1),true);
+    Box(Root,PokerAt+FVector(-58,-16,67.3),{8,8,1.2},FLinearColor(.2,.18,.16),true);
+    Box(Root,PokerAt+FVector(-56,-16,68),{0.5,3.4,0.5},FLinearColor(.9,.88,.8));
+    for(int p=0;p<3;p++) PokerSmoke[p]=Box(Root,PokerAt+FVector(-56,-16,72),{1.4,1.4,1.4},FLinearColor(.7,.7,.68),true);
     for(int s=0;s<6;s++){
         const float A=s/6.f*2.f*PI;
         Box(Root,PokerAt+FVector(FMath::Cos(A)*78,FMath::Sin(A)*46,58),{28,28,4},Brass,true);
@@ -250,27 +302,41 @@ void Build(AActor* Root){
         const FVector P=WheelCenter+FVector(FMath::Cos(A)*48.2f,FMath::Sin(A)*48.2f,4.3f);
         Piece(RootComp,Cube,P,FRotator(18,FMath::RadiansToDegrees(A)+45.f,0),{3.4,1.5,1.2},Brass);
     }
-    Piece(Head,Cone,FVector(0,0,5.5f),FRotator::ZeroRotator,{30,30,9},FLinearColor(.62,.42,.14));
-    Piece(Head,Cyl,FVector(0,0,10.2f),FRotator::ZeroRotator,{3.2,3.2,2.4},FLinearColor(.93,.78,.42));
-    Piece(Head,Sphere,FVector(0,0,11.6f),FRotator::ZeroRotator,{2.4,2.4,2.4},FLinearColor(.95,.82,.46));
+    Piece(Head,Cyl,FVector(0,0,1.4f),FRotator::ZeroRotator,{22,22,1.1},Brass);
+    Piece(Head,Cone,FVector(0,0,4.2f),FRotator::ZeroRotator,{16,16,6.5},FLinearColor(.72,.5,.16));
+    Piece(Head,Cyl,FVector(0,0,7.6f),FRotator::ZeroRotator,{2.6,2.6,1.6},FLinearColor(.93,.78,.42));
+    Piece(Head,Sphere,FVector(0,0,8.6f),FRotator::ZeroRotator,{1.8,1.8,1.8},FLinearColor(.95,.82,.46));
     for(int i=0;i<Wheel::Pockets;i++){
         const float A=i/float(Wheel::Pockets)*2.f*PI;
         const int N=Wheel::Order[i];
         const FLinearColor Tint=Wheel::Green(N)?ZeroGreen:Wheel::IsRed(N)?RedFelt:BlackFelt;
         const FVector Out(FMath::Cos(A),FMath::Sin(A),0);
         const FRotator Yaw(0,FMath::RadiansToDegrees(A),0);
-        Piece(Head,Cube,Out*38.f+FVector(0,0,1.15f),Yaw,{11.5,5.5,1.7},Tint);
-        Piece(Head,Cube,FVector(FMath::Cos(A+PI/38.f),FMath::Sin(A+PI/38.f),0)*38.f+FVector(0,0,1.7f),FRotator(0,FMath::RadiansToDegrees(A+PI/38.f),0),{12.4,.55,2.6},FLinearColor(.78,.74,.68));
-        FRotator Face=FRotationMatrix::MakeFromXZ(FVector::UpVector,Out).Rotator();
-        Face.Roll+=90.f;
-        InkOn(Root,Head,Out*38.f+FVector(0,0,2.15f),Face,N==37?TEXT("00"):FString::FromInt(N),2.35f,FColor::White);
+        Piece(Head,Cube,Out*39.2f+FVector(0,0,.7f),Yaw,{8.2,5.2,1.1},Tint);
+        const float Edge=A+PI/38.f;
+        Piece(Head,Cube,FVector(FMath::Cos(Edge),FMath::Sin(Edge),0)*39.2f+FVector(0,0,1.35f),FRotator(0,FMath::RadiansToDegrees(Edge),0),{7.6,.45,1.8},FLinearColor(.86,.78,.62));
+        auto* Digit=InkOn(Root,Head,Out*39.2f+FVector(0,0,1.4f),FRotator::ZeroRotator,N==37?TEXT("00"):FString::FromInt(N),2.5f,FColor::White);
+        const FQuat Flat=FRotationMatrix::MakeFromZX(Out,FVector::UpVector).ToQuat();
+        Digit->SetRelativeRotation(FQuat(FVector::UpVector,PI/2)*Flat);
     }
     Head->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(WheelRest),0));
-    BallMesh=Piece(RootComp,Sphere,WheelCenter+FVector(0,-PocketRadius,2.3f),FRotator::ZeroRotator,{3.3,3.3,3.3},FLinearColor(.95,.93,.88));
-    Box(Root,WheelAt+FVector(0,128,96),{128,4,26},FLinearColor(.012,.01,.016));
-    Box(Root,WheelAt+FVector(0,126.2,96),{122,1.2,20},FLinearColor(.02,.025,.04));
-    Ink(Root,WheelAt+FVector(0,124,104),FRotator(0,-90,0),TEXT("LAST SPINS"),3.6f,FColor(255,214,120));
-    WheelRead[0]=Ink(Root,WheelAt+FVector(0,124,90),FRotator(0,-90,0),TEXT("—"),3.2f,FColor(236,228,206));
+    BallMesh=Piece(RootComp,Sphere,WheelCenter+FVector(0,-PocketRadius,1.8f),FRotator::ZeroRotator,{2.8,2.8,2.8},FLinearColor(.96,.95,.92));
+    const FVector SpinBoard=WheelAt+FVector(64,-96,76);
+    const FRotator FacePlayer(0,-90,0);
+    Box(Root,SpinBoard,{28,3,22},FLinearColor(.01,.01,.014));
+    Box(Root,SpinBoard+FVector(0,-1.6,0),{24,1,16},FLinearColor(.012,.016,.03));
+    Ink(Root,SpinBoard+FVector(0,-2.3,6.2),FacePlayer,TEXT("LAST SPINS"),2.4f,FColor(255,214,120));
+    for(int i=0;i<8;i++){
+        const FVector Cell=SpinBoard+FVector(-10.5f+i*3.f, -2.2f, -1.4f);
+        SpinCell[i]=Box(Root,Cell,{2.6,1.2,3.2},FLinearColor(.02,.015,.018));
+        SpinRead[i]=Ink(Root,Cell+FVector(0,-.8,0),FacePlayer,TEXT(""),1.7f,FColor::White);
+    }
+    {
+        const int Seed[]={17,32,0,8,37,21,5,14};
+        for(int i=0;i<8;i++) WheelHist[i]=Seed[i];
+        WheelN=8;
+        RefreshSpins();
+    }
     Ink(Root,WheelAt+FVector(0,-142,78),FRotator(0,-90,0),TEXT("ROULETTE"),6.4f,FColor(255,214,120));
     auto* Glow=NewObject<UPointLightComponent>(Root);
     Glow->SetupAttachment(Root->GetRootComponent());
@@ -304,6 +370,16 @@ FString Glass(){
     return Line;
 }
 void Tick(float Dt, float& Rack, FString& Note){
+    RoomLife+=Dt;
+    if(PokerGlass.IsValid()){
+        const float Sip=FMath::Max(0.f,FMath::Sin(RoomLife*.9f))*12.f;
+        PokerGlass->SetRelativeLocation(PokerAt+FVector(46,-18,72+Sip));
+    }
+    for(int p=0;p<3;p++) if(PokerSmoke[p].IsValid()){
+        const float t=FMath::Fmod(RoomLife*.6f+p*.33f,1.f);
+        PokerSmoke[p]->SetRelativeLocation(PokerAt+FVector(-56+FMath::Sin(t*7+p)*3,-16-t*8,70+t*16));
+        PokerSmoke[p]->SetRelativeScale3D(FVector(.8f+t*2.6f)/100.f);
+    }
     if(Spin<=0 || !BallMesh.IsValid()) return;
     Spin=FMath::Max(0.f,Spin-Dt);
     Ball+=Dt*(6.f+Spin*26.f);
@@ -314,7 +390,7 @@ void Tick(float Dt, float& Rack, FString& Note){
     const float PocketA=Yaw+Pocket/float(Wheel::Pockets)*2.f*PI;
     const float A=-Ball+FMath::FindDeltaAngleRadians(-Ball,PocketA)*Drop;
     const float R=FMath::Lerp(TrackRadius,PocketRadius,Drop);
-    BallMesh->SetRelativeLocation(WheelCenter+FVector(FMath::Cos(A)*R,FMath::Sin(A)*R,FMath::Lerp(6.2f,2.3f,Drop)));
+    BallMesh->SetRelativeLocation(WheelCenter+FVector(FMath::Cos(A)*R,FMath::Sin(A)*R,FMath::Lerp(5.4f,1.7f,Drop)));
     if(Spin<=0){
         const int Result=Wheel::Order[Pocket];
         const int Profit=Wheel::Profit(Wheel::Kind(BetKind),Straight,Result);
@@ -322,7 +398,7 @@ void Tick(float Dt, float& Rack, FString& Note){
         if(Back>0) Rack+=Back;
         for(int i=15;i>0;i--) WheelHist[i]=WheelHist[i-1];
         WheelHist[0]=Result; WheelN=FMath::Min(16,WheelN+1);
-        PaintHistory(WheelRead,WheelHist,WheelN,16);
+        RefreshSpins();
         Note=FString::Printf(TEXT("%s   /   %+.0f"), Result==37?TEXT("00"):*FString::FromInt(Result), Back-Stake);
     }
 }

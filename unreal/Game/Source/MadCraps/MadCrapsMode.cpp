@@ -175,6 +175,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
     const int Clicks=Mode->Cast.Update(Step);
+    Pit::TickLife(Step);
     if(Clicks) Cue(TEXT("chip"),.48f);
     {
         const auto Pulse=Floor::Tick(Step,AtSlots);
@@ -222,13 +223,14 @@ void AMadCrapsHUD::Tick(float Dt)
             if(S.TableActor->DiceB){ S.TableActor->DiceB->SetActorLocation(FVector(7.f,-24,16)); S.TableActor->DiceB->SnapToFaces(5,0); }
             Goal=FVector(11,-58,38); Aim=(FVector(0,-24,16)-Goal).Rotation(); Fov=34.f;
         }else if(PeopleShot){
-            Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f;
+            if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
+            else { Goal=FVector(0,-20,130); Aim=(FVector(0,530,58)-Goal).Rotation(); Fov=34.f; }
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
             if(!Wheel){
                 const FVector Seat(-560,-10,66);
-                Goal=Seat+FVector(0,-240,170); Aim=(Seat-Goal).Rotation(); Fov=36.f;
+                Goal=Seat+FVector(0,-150,118); Aim=(Seat+FVector(0,8,0)-Goal).Rotation(); Fov=50.f;
             }else if(FilmClock<3.7f){
                 Goal=FVector(560,-228,162);
                 Aim=(FVector(560,-62,58)-Goal).Rotation(); Fov=58.f;
@@ -295,7 +297,9 @@ void AMadCrapsHUD::Tick(float Dt)
     if(HouseShot && FilmClock>=4.8f && FilmClock-Step<4.8f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("WheelClose.png"),true,false);
     if(HouseShot && FilmClock>=5.6f) FPlatformMisc::RequestExit(false);
     if(PeopleShot && FilmClock>=8.f && FilmClock-Step<8.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("People.png"),true,false);
-    if(PeopleShot && FilmClock>=9.f) FPlatformMisc::RequestExit(false);
+    if(PeopleShot && FilmClock>=8.7f && FilmClock-Step<8.7f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishA.png"),true,false);
+    if(PeopleShot && FilmClock>=10.1f && FilmClock-Step<10.1f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishB.png"),true,false);
+    if(PeopleShot && FilmClock>=10.6f) FPlatformMisc::RequestExit(false);
     if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
     if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
     if(House::Seated()){

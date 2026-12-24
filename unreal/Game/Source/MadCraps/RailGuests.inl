@@ -44,6 +44,17 @@ void Crowd::Build(ACrapsTableActor* T){
         Face(i==1?3:-3,-12,-2,{14,11,8},B);
         G.Shoulder=G.Base+FVector(-Side*W*.41,-6,H-31);
         G.Rest=G.Base+FVector(-Side*12,-29,20);
+        G.Mouth=G.Base+FVector(0,-16,H-14);
+        G.Glass=Part(T,G.Base+FVector(Side*16,-24,24),{3.2,3.2,9},FLinearColor(.72,.84,.9),true);
+        auto* Drink=Part(T,FVector::ZeroVector,{2.6,2.6,5},i%2?FLinearColor(.72,.16,.08):FLinearColor(.55,.32,.08),true);
+        Drink->AttachToComponent(G.Glass.Get(),FAttachmentTransformRules::KeepRelativeTransform);
+        Drink->SetRelativeLocation(FVector(0,0,2));
+        Drink->SetRelativeScale3D(FVector(2.6,2.6,5)/100.f);
+        if(i%2==0){
+            G.Cigarette=Part(T,G.Mouth+FVector(1,-2,0),{0.5,3.2,0.5},Ivory);
+            Part(T,G.Mouth+FVector(1,-3.4,0),{0.7,0.7,0.7},FLinearColor(.85,.28,.05),true);
+            for(int p=0;p<3;p++) G.Smoke[p]=Part(T,G.Mouth,{1.2,1.2,1.2},FLinearColor(.75,.75,.72),true);
+        }
         G.Upper=Oval({0,0,0},{14,14,35},Coat); G.Lower=Oval({0,0,0},{10,10,32},S);
         G.Hand=Oval({0,0,0},{10,15,5},S);
         for(int f=0;f<4;f++){
@@ -84,7 +95,18 @@ int Crowd::Update(float Dt,bool Finish){
         auto Arm=[](UStaticMeshComponent* M,FVector A,FVector B,double R){M->SetRelativeLocationAndRotation((A+B)*.5,FRotationMatrix::MakeFromZ(B-A).Rotator());M->SetRelativeScale3D(FVector(R,R,(B-A).Size()+7)/100.);};
         Arm(G.Upper.Get(),G.Shoulder,Elbow,14);Arm(G.Lower.Get(),Elbow,Palm,10);
         G.Hand->SetRelativeLocation(Palm);
-        G.Head->SetRelativeRotation(FRotator(0,-Side*19+5*FMath::Sin(Age*1.2+i),8+Reach*10+2*FMath::Sin(Age*2+i)));
+        const float Laugh=i%2?6.f*FMath::Sin(Age*2.4f+i):2.f*FMath::Sin(Age*1.1f+i);
+        G.Head->SetRelativeRotation(FRotator(Laugh,-Side*19+8*FMath::Sin(Age*1.2+i),8+Reach*10+Laugh));
+        if(G.Glass.IsValid()){
+            const float Sip=i%2?FMath::Max(0.f,FMath::Sin(Age*.85f+i))*16.f:0.f;
+            G.Glass->SetRelativeLocation(G.Base+FVector(Side*16,-24,24+Sip));
+        }
+        if(G.Cigarette.IsValid()) G.Cigarette->SetRelativeLocation(G.Mouth+FVector(1,-2,1.5f*FMath::Sin(Age*1.4f+i)));
+        for(int p=0;p<3;p++) if(G.Smoke[p].IsValid()){
+            const float t=FMath::Fmod(Age*.55f+p*.33f,1.f);
+            G.Smoke[p]->SetRelativeLocation(G.Mouth+FVector(FMath::Sin(t*8+p)*4,-3-t*10,3+t*18));
+            G.Smoke[p]->SetRelativeScale3D(FVector(.7f+t*2.8f)/100.f);
+        }
     }
     return Clicks;
 }

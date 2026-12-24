@@ -74,13 +74,7 @@ template<class Sink> void Furnish(int Room,Sink Emit){
             Put(Orb,Ice,k*23,535,148,6,7,6);
             Put(Orb,k%2?Jade:Moss,k*22,514,-12,35,14,19+12*std::abs(k%3));
         }
-        for(int i=0;i<19;i++){
-            const int X=(i*89)%265-132, Z=8+(i*43)%105;
-            const int S=i%2?1:-1;
-            Put(Orb,i%3?Ice:Honey,X,521,Z,24,6,9,7*S);
-            Put(Box,Coral,X+12*S,522,Z,8,2,8,45);
-            Put(Orb,Ink,X-7*S,518,Z+1,2,1,2);
-        }
+        // Live fish are spawned by Pit and swim this tank. Do not freeze decorations here.
         for(int k=-5;k<=5;k++) Put(Box,Walnut,k*88,188,294,17,780,35);
     }else if(Room==1){
         // Suspended fluted blossoms on three staggered canopy frames.

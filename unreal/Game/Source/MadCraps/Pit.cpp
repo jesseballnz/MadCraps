@@ -6,6 +6,7 @@
 #include "CrapsTableManager.h"
 #include "DiceActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -169,10 +170,21 @@ void Build(ACrapsTableActor* T)
     Part(T,{0,93,10},{109,21,5},Wood)->SetMaterial(0,Oak);
     Part(T,{0,93,12.7},{106,19,.6},Leather)->SetMaterial(0,Pad);
     const FLinearColor Denoms[]={{.72,.024,.036},{.02,.15,.34},{.025,.31,.12},{.88,.81,.58},{.027,.018,.034}};
+    const FLinearColor Spots[]={{.95,.9,.7},{.9,.9,.92},{.95,.82,.2},{.2,.08,.04},{.95,.9,.7}};
     for(int i=0;i<20;i++){
-        const FVector Center((i-9.5)*5.1,93,14.9);
-        Part(T,Center,{4.8,4.8,16},Denoms[i/4],true)->SetRelativeRotation(FRotator(0,0,90));
-        for(int k=-3;k<=3;k++) Part(T,Center+FVector(0,k*2.2,0),{4.85,4.85,.21},Gold,true)->SetRelativeRotation(FRotator(0,0,90));
+        const FVector Center((i-9.5)*5.1,93,13.4);
+        const FLinearColor Body=Denoms[i/4], Spot=Spots[i/4];
+        for(int n=0;n<8;n++){
+            const FVector P=Center+FVector(0,0,n*.82f);
+            Part(T,P,{4.6,4.6,.7},Body,true);
+            if(n==7 || n==0){
+                Part(T,P+FVector(0,0,n==7?.28f:-.28f),{2.2,2.2,.1},Spot,true);
+                for(int s=0;s<6;s++){
+                    const float A=s/6.f*2.f*PI;
+                    Part(T,P+FVector(FMath::Cos(A)*2.0f,FMath::Sin(A)*2.0f,0),{.45,.8,.58},Spot);
+                }
+            }
+        }
     }
     Die(T->DiceA); Die(T->DiceB); Throw(T,Toss::Pair{},1,1,1);
     Floor::Build(T);
@@ -198,8 +210,13 @@ void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
         const int Count=FMath::Clamp(FMath::CeilToInt(Amount/10.f),1,6);
         for(int n=0;n<Count;n++){
             const FVector P(Slot.X-Slot.W*.5+3,Slot.Y+(Travel?(Pair.Key<=Z::ComeOn10?6:-6):0),.47+n*.9);
-            auto* Chip=Part(T,P,{5.2,5.2,.88},Color,true); Chip->ComponentTags.Add(TEXT("LiveChip"));
-            auto* Ring=Part(T,P+FVector(0,0,.45),{3,3,.06},FLinearColor(.94,.78,.46),true); Ring->ComponentTags.Add(TEXT("LiveChip"));
+            auto* Chip=Part(T,P,{4.8,4.8,.78},Color,true); Chip->ComponentTags.Add(TEXT("LiveChip"));
+            auto* Ring=Part(T,P+FVector(0,0,.32),{2.3,2.3,.1},FLinearColor(.94,.78,.46),true); Ring->ComponentTags.Add(TEXT("LiveChip"));
+            for(int s=0;s<6;s++){
+                const float A=s/6.f*2.f*PI;
+                auto* Spot=Part(T,P+FVector(FMath::Cos(A)*2.05f,FMath::Sin(A)*2.05f,0),{.5,.85,.62},FLinearColor(.95,.9,.72));
+                Spot->ComponentTags.Add(TEXT("LiveChip"));
+            }
         }
     }
 }
@@ -236,6 +253,13 @@ void Throw(ACrapsTableActor* T,const Toss::Pair& Paths,float Time,int A,int B)
 }
 }
 
+struct Swimmer {
+    TWeakObjectPtr<USceneComponent> Root;
+    FVector P,V;
+    float Speed=30, Nerve=1, PreferZ=40, Phase=0;
+};
+static Swimmer School[12];
+static int FishN=0;
 namespace Pit {
 void Room(ACrapsTableActor* T,int Index)
 {
@@ -340,6 +364,78 @@ void Room(ACrapsTableActor* T,int Index)
         }
         if(Index==2) for(int k=0;k<6;k++) Shape(FVector(0,274,310-k*10),FVector(260+54*k,260+54*k,8),k%2?F.Trim:F.Wall,true);
         if(Index==0) for(int k=0;k<9;k++) Shape(FVector(0,611,166+k*12),{1250,9,5},F.Trim);
+    }
+    const FLinearColor Motif[]={{.62,.08,.04},{.72,.5,.18},{.55,.12,.1},{.08,.28,.16}};
+    for(int x=-7;x<=7;x++) for(int y=-4;y<=3;y++){
+        if(FMath::Abs(x)<3 && y>-1 && y<2) continue;
+        Shape(FVector(x*52.f,-30.f+y*48.f,-89.55f),{18,18,.28},(x+y)%2?Motif[Index]:F.Trim);
+    }
+    Shape({0,-170,-89.4},{220,70,.3},F.Trim);
+    Shape({0,-170,-89.2},{160,36,.25},Motif[Index]);
+    if(Index==0){
+        FishN=12;
+        const FLinearColor Scales[]={
+            {.95,.55,.12},{.86,.82,.74},{.2,.45,.72},{.92,.78,.2},{.95,.95,.9},{.7,.22,.12}
+        };
+        for(int i=0;i<FishN;i++){
+            auto& Mind=School[i];
+            Mind.P=FVector(-100.f+float(i%4)*64.f, 532.f, 86.f+float(i%4)*9.f);
+            Mind.V=FVector(i%2?1.f:-1.f, 0.f, 0.f)*(22.f+float(i%4)*8.f);
+            Mind.Speed=22.f+float(i%5)*8.f;
+            Mind.Nerve=.55f+float(i%4)*.35f;
+            Mind.PreferZ=84.f+float(i%4)*8.f;
+            Mind.Phase=float(i)*1.7f;
+            auto* Root=NewObject<USceneComponent>(T);
+            Root->SetupAttachment(T->GetRootComponent());
+            Root->SetRelativeLocation(Mind.P);
+            Root->ComponentTags.Add(TEXT("PitRoom"));
+            Root->RegisterComponent();
+            Mind.Root=Root;
+            const TCHAR* Meshes[]={TEXT("/Engine/BasicShapes/Cube.Cube"),TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),TEXT("/Engine/BasicShapes/Sphere.Sphere")};
+            auto Hitch=[&](FVector P,FVector Size,FLinearColor C,int Shape){
+                auto* M=NewObject<UStaticMeshComponent>(T);
+                M->SetupAttachment(Root);
+                M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,Meshes[Shape]));
+                M->SetRelativeLocation(P);
+                M->SetRelativeScale3D(Size/100.f);
+                M->SetCastShadow(false);
+                if(auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+                    if(auto* Mat=M->CreateDynamicMaterialInstance(0,Base)) Mat->SetVectorParameterValue(TEXT("Color"),C);
+                M->ComponentTags.Add(TEXT("PitRoom"));
+                M->RegisterComponent();
+            };
+            const FLinearColor Scale=Scales[i%6];
+            Hitch({6,0,0},{46,16,20},Scale,2);
+            Hitch({2,0,-3},{28,12,10},Scale*.65f+FLinearColor(.25,.2,.12),2);
+            Hitch({-22,0,1},{12,2.4,22},Scale*.7f,0);
+            Hitch({-30,0,7},{8,1.6,10},Scale*.55f,0);
+            Hitch({-30,0,-5},{8,1.6,10},Scale*.55f,0);
+            Hitch({4,0,12},{14,1.6,8},Scale*.8f,0);
+            Hitch({16,-7,3},{3.4,3.4,3.4},FLinearColor(.02,.02,.02),2);
+            Hitch({16,7,3},{3.4,3.4,3.4},FLinearColor(.02,.02,.02),2);
+        }
+    }else FishN=0;
+}
+void TickLife(float Dt){
+    for(int i=0;i<FishN;i++){
+        auto& F=School[i];
+        if(!F.Root.IsValid()) continue;
+        F.Phase+=Dt;
+        FVector Wish(FMath::Sin(F.Phase*F.Nerve), FMath::Cos(F.Phase*F.Nerve*.73f), FMath::Sin(F.Phase*.55f+i));
+        Wish.Z+=(F.PreferZ-F.P.Z)*.05f;
+        if(F.P.X<-145||F.P.X>145) Wish.X=F.P.X<0?1.8f:-1.8f;
+        if(F.P.Y<528||F.P.Y>538) Wish.Y=F.P.Y<533?1.4f:-1.4f;
+        if(F.P.Z<70||F.P.Z>118) Wish.Z=F.P.Z<94?1.6f:-1.6f;
+        for(int j=0;j<FishN;j++) if(j!=i && School[j].Root.IsValid()){
+            const FVector D=F.P-School[j].P;
+            if(D.SizeSquared()<220.f) Wish+=D.GetSafeNormal()*1.6f;
+        }
+        if((int(F.Phase*F.Nerve*3)%17)==0) Wish*=2.2f;
+        F.V=FMath::Lerp(F.V, Wish.GetSafeNormal()*F.Speed, FMath::Clamp(Dt*2.4f,0.f,1.f));
+        F.P+=F.V*Dt;
+        F.Root->SetRelativeLocation(F.P);
+        if(F.V.SizeSquared()>4.f) F.Root->SetRelativeRotation(F.V.Rotation());
     }
 }
 }
