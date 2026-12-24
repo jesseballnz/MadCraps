@@ -176,8 +176,8 @@ void Build(AActor* Root){
     Box({0,436,40},{410,4,231},FLinearColor(.01,.01,.012));
     TV({100,435,40},196,220,Emissive,1);
     TV({-100,435,40},196,220,Emissive,2);
-    Ink({100,430,-76},FRotator(0,-90,0),TEXT("TRACKSIDE 1"),9,FColor(255,210,120));
-    Ink({-100,430,-76},FRotator(0,-90,0),TEXT("TRACKSIDE 2"),9,FColor(255,210,120));
+    Ink({100,430,-72},FRotator(0,-90,0),TEXT("TRACKSIDE 1"),7,FColor(255,210,120));
+    Ink({-100,430,-72},FRotator(0,-90,0),TEXT("TRACKSIDE 2"),7,FColor(255,210,120));
     Box({0,442,-80},{410,10,10},Brass);
     Ink({0,-448,10},FRotator(0,90,0),TEXT(""),1,FColor::White);
     // BETMAN race board: native text, fed by RaceFeed. Information only; no odds.
@@ -190,8 +190,8 @@ void Build(AActor* Root){
     Light({-300,100,120},FLinearColor(1,.62,.3),2400,700);
     Light({300,0,150},FLinearColor(.5,.62,1),1800,800);
     // The race list: runners 1-6 on a second board under the TVs.
-    Box({0,432,-52},{700,3,52},FLinearColor(.01,.02,.03));
-    for(int i=0;i<6;i++) Runners[i]=Ink({330-(i%3)*230,424,-40-(i/3)*22},FRotator(0,-90,0),TEXT(""),9,FColor(235,235,235),true);
+    Box({0,432,-101},{700,3,48},FLinearColor(.01,.02,.03));
+    for(int i=0;i<6;i++) Runners[i]=Ink({330-(i%3)*230,424,-89-(i/3)*22},FRotator(0,-90,0),TEXT(""),9,FColor(235,235,235),true);
     // Neon sign and mounted shirts and pennants along the left wall.
     Box({-536,-20,120},{4,300,50},FLinearColor(.0,.0,.0));
     Ink({-531,-20,120},FRotator(0,0,0),TEXT("SPORTS BAR"),30,FColor(255,70,110));
