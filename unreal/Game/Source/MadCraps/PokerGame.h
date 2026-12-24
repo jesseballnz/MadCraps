@@ -2,6 +2,7 @@
 #include "Cards.h"
 #include <random>
 #include <string>
+#include <vector>
 
 namespace Poker {
 struct Game {
@@ -12,6 +13,7 @@ struct Game {
     float Stack[4]={0,1000,1000,1000};
     std::string Message="Deal to ante", Action[4]{};
     bool Reveal=false;
+    std::vector<std::pair<int,int>> Log; // (seat, 0 fold 1 check 2 call 3 bet 4 raise)
 
     Game() = default;
     explicit Game(unsigned Seed) : Random(Seed) {}
@@ -91,9 +93,10 @@ private:
         }
         return Amount;
     }
-    void Fold(int P){ Folded[P]=true; Pending&=~(1<<P); Action[P]="Fold"; }
+    void Fold(int P){ Log.push_back({P,0}); Folded[P]=true; Pending&=~(1<<P); Action[P]="Fold"; }
     void Bet(int P,int Extra){
         const int Call=Target-Paid[P];
+        Log.push_back({P,Extra?(Raises?4:3):(Call?2:1)});
         if(Extra){ Target+=Extra; ++Raises; Pending=Live(); }
         Pay(P,Call+Extra);
         Pending&=~(1<<P);

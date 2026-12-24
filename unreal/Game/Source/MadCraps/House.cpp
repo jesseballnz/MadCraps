@@ -136,6 +136,16 @@ static void PaintHistory(TWeakObjectPtr<UTextRenderComponent> Slots[], const int
     }
     if(Slots[0].IsValid()) Slots[0]->SetText(FText::FromString(Line.IsEmpty()?FString(TEXT("—")):Line));
 }
+#include "PokerTalk.inl"
+struct Sitter {
+    People::Seated R; float Gesture=-1,T=0; int Kind=0; float Seed=0; FVector Home;
+};
+static Sitter Sit[3];
+struct TalkEvent { int Seat,Type; float Delay; bool Speak; };
+static TArray<TalkEvent> TalkQueue;
+static float TalkGap=0, SayLeft=0, WaitIdle=0;
+static FString PendingClip, SayText, SayWho;
+static bool WasHandOver=true;
 #include "PokerArt.inl"
 void Build(AActor* Root){
     if(!Root) return;
@@ -341,6 +351,11 @@ void Toggle(int Which){
     Where=Where==Which?-1:Which;
     EntryTime=0.f;
 }
+bool TakeLine(FString& Clip,FString& Text){
+    if(PendingClip.IsEmpty()) return false;
+    Clip=PendingClip; Text=SayText; PendingClip.Empty(); return true;
+}
+FString Subtitle(){ return SayLeft>0?SayText:FString(); }
 FVector Lens(){
     // Mode adds a fixed eye offset and smooths the actual camera. Move the
     // target back along each viewing axis, lifting slightly to show the room.
@@ -360,8 +375,74 @@ FString Glass(){
     }
     return FString(UTF8_TO_TCHAR(HandGame.Message.c_str()));
 }
+
+static void Dispatch(int Seat,int Kind,bool Speak){
+    auto& P=Sit[Seat-1];
+    P.Gesture=0; P.Kind=Kind>=1&&Kind<=7?Kind:Kind==9?9:0;
+    if(!Speak||SayLeft>0||!PendingClip.IsEmpty()) return;
+    const int V=int(Next()%3), C=Kind==9?9:Kind==0?0:Kind;
+    const int Cat=C==9?9:C;
+    PendingClip=FString::Printf(TEXT("guestpk%d_%s%d"),Seat,UTF8_TO_TCHAR(TalkCat[Cat]),V);
+    SayText=FString::Printf(TEXT("%s:  \"%s\""),UTF8_TO_TCHAR(TalkName[Seat-1]),UTF8_TO_TCHAR(Talk[Seat-1][Cat][V]));
+    SayWho=FString::FromInt(Seat-1); SayLeft=2.6f;
+}
+static void TickSitters(float Dt){
+    SayLeft=FMath::Max(0.f,SayLeft-Dt);
+    for(int q=TalkQueue.Num()-1;q>=0;--q){
+        TalkQueue[q].Delay-=Dt;
+        if(TalkQueue[q].Delay<=0){ const auto E=TalkQueue[q]; TalkQueue.RemoveAt(q); Dispatch(E.Seat,E.Type,E.Speak); }
+    }
+    // Needle the human when they sit on a decision.
+    const bool OnMe=Where==0&&HandGame.Stage>=1&&HandGame.Stage<=6&&HandGame.Stage!=5&&HandGame.Due>=0&&!HandGame.Folded[0]&&TalkQueue.Num()==0;
+    WaitIdle=OnMe?WaitIdle+Dt:0.f;
+    if(WaitIdle>9.f){ WaitIdle=0; Dispatch(1+int(Next()%3),8,true); }
+    if(Where!=0) TalkQueue.Reset();
+    for(int i=0;i<3;++i){
+        auto& P=Sit[i]; if(!P.R.Head) continue;
+        P.T+=Dt;
+        const float Side=i==0?1.f:i==1?0.f:-1.f;
+        // Idle: breathing, looking about, weight shifts.
+        const float Look=Where==0?1.f:.35f;
+        float Yaw=Side*-9.f+9.f*FMath::Sin(P.T*.37f+P.Seed)+4.f*FMath::Sin(P.T*1.3f+P.Seed*2);
+        float Pitch=10.f+4.f*FMath::Sin(P.T*.51f+P.Seed*3);
+        float Roll=3.f*FMath::Sin(P.T*.43f+P.Seed);
+        float Lean=2.f*FMath::Sin(P.T*.8f+P.Seed);
+        float Arm=0.f,Wave=0.f;
+        if(P.Gesture>=0){
+            P.Gesture+=Dt;
+            const float G=P.Gesture,Env=FMath::Sin(FMath::Clamp(G/1.6f,0.f,1.f)*PI);
+            switch(P.Kind){
+            case 1: Pitch+=18*Env; Roll+=5*Env; break;                        // fold: slump, shake
+            case 2: Arm=Env*.5f; break;                                       // check: tap
+            case 3: Arm=Env*.8f; Pitch-=4*Env; break;                          // call: slide chips
+            case 4: case 5: Arm=Env; Pitch-=7*Env; Lean+=5*Env; break;        // bet / raise: push forward
+            case 6: Pitch-=14*Env; Lean+=4*Env; Wave=Env; Roll+=6*FMath::Sin(G*9)*Env; break; // win: celebrate
+            case 7: Pitch+=14*Env; Roll-=7*Env; break;                          // lose: slump
+            case 9: Yaw+=Side*-14*Env; break;
+            default: Pitch-=5*Env; break;
+            }
+            if(P.Gesture>1.7f) P.Gesture=-1;
+        }
+        if(SayLeft>0 && SayWho==FString::FromInt(i)){
+            Pitch+=3*FMath::Sin(P.T*14.f); Yaw+=5*FMath::Sin(P.T*3.1f); Wave=FMath::Max(Wave,.35f);
+        }
+        P.R.Head->SetRelativeRotation(FRotator(Pitch*.3f-3,Yaw,Roll));
+        if(P.R.Body) P.R.Body->SetRelativeRotation(FRotator(Lean*.5f,Yaw*.15f,0));
+        // Hands: rest low, reach out across the felt to bet, lift to gesture when talking.
+        const float W=P.R.W;
+        for(int k=0;k<2;++k){
+            if(!P.R.U[k]) continue;
+            const double d=k?1.:-1.;
+            const FVector Shoulder(d*W,-2,47),Elbow(d*(W+4)+d*Wave*4,-5-6*Arm,18+Wave*14),
+                Palm(d*(15-4*Arm*(k?1:-1)*.3)+d*Wave*6,-29-18*Arm+Wave*2,17+Wave*18+2*FMath::Sin(P.T*.9f+k));
+            People::Bend(P.R.U[k],Shoulder,Elbow); People::Bend(P.R.L[k],Elbow,Palm);
+            if(P.R.H[k]) P.R.H[k]->SetRelativeLocation(Palm);
+        }
+    }
+}
 void Tick(float Dt, float& Rack, FString& Note){
     RoomLife+=Dt;
+    TickSitters(Dt);
     if(Seated()) EntryTime=FMath::Min(EntryTime+Dt,EntryHold+EntryMove);
     if(Spin<=0) return;
     Spin=FMath::Max(0.f,Spin-Dt);
@@ -416,7 +497,28 @@ bool Act(int Action, float Chip, float& Rack, FString& Note){
     const int Input=Action==Deal?0:Action==Fold?1:Action==Call?2:Action==Raise?3:
         Action>=T0&&Action<=T4?4+Action-T0:Action==Left?9:Action==Right?10:-1;
     if(Input<0)return true;
+    const int PriorStage=HandGame.Stage;
+    HandGame.Log.clear();
     HandGame.Act(Input,Rack,int(Chip));PaintPoker(HandGame);Note=Glass();
+    {
+        // Talk kinds follow the cats in PokerTalk.inl: 0 deal,1 fold,2 check,3 call,4 bet,5 raise,6 win,7 lose,9 foldwin.
+        float D=.2f;
+        auto Say=[&](int Seat,int Kind,float Chance){ TalkQueue.Add({Seat,Kind,D,FMath::FRand()<Chance}); D+=1.15f; };
+        if(Input==0 && (PriorStage==0||PriorStage==7)) Say(1+int(Next()%3),0,.8f);
+        static const int Map[]={1,2,3,4,5};
+        static const float Chance[]={.45f,.3f,.5f,.7f,.9f};
+        for(auto& E:HandGame.Log){
+            if(E.first==0){ if(E.second==0) Say(1+int(Next()%3),9,.8f); continue; }
+            Say(E.first,Map[E.second],Chance[E.second]);
+        }
+        if(HandGame.Stage==7 && PriorStage!=7){
+            D+=.5f;
+            for(int P=1;P<4;++P){
+                if(HandGame.Action[P].rfind("Won",0)==0) Say(P,6,1.f);
+                else if(!HandGame.Folded[P] && HandGame.Reveal) Say(P,7,.9f);
+            }
+        }
+    }
     UE_LOG(LogTemp,Display,TEXT("Poker kind=%d stage=%d board=%d pot=%d rack=%.2f %s"),HandGame.Kind,HandGame.Stage,HandGame.Visible,HandGame.Pot,Rack,*Note);
     return true;
 }

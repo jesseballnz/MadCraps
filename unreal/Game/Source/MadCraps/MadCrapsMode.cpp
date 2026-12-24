@@ -244,6 +244,7 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
+    {FString Clip,Words; if(House::TakeLine(Clip,Words)) Cue(Clip,.9f);}
     if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;}
     if(House::Seated()||AtSlots>=0){
         if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals))SalonZoom=FMath::Min(12.f,SalonZoom+3);
@@ -336,8 +337,8 @@ void AMadCrapsHUD::Tick(float Dt)
                 Aim=(Target-Goal).Rotation();
             }else{
                 const double Intro=FMath::Clamp((-Seat.Y-20.)/235.,0.,1.);
-                Goal=FVector(-560+sin(FilmClock*.47)*2,-164-116*Intro,224-31*Intro);
-                Aim=(FVector(-560,-10,66+25*Intro)-Goal).Rotation(); Fov=62.f-SalonZoom+6*Intro;
+                Goal=FVector(-560+sin(FilmClock*.47)*2,-190-116*Intro,238-31*Intro);
+                Aim=(FVector(-560,8,82+18*Intro)-Goal).Rotation(); Fov=66.f-SalonZoom+6*Intro;
             }
         }else if(AtSlots>=0){
             const FVector Seat=Floor::Lens(AtSlots);
@@ -728,6 +729,7 @@ void AMadCrapsHUD::DrawHUD()
                 if(Game.Stage==0)Info=TEXT("Up / down: stakes     •     Esc: pit");
                 if(Drawing)Info=TEXT("Click cards or press 1-5 to discard, then draw");
                 Badge(W*.5,34*K,660,Info,Cream);
+                if(!House::Subtitle().IsEmpty()) Badge(W*.5,82*K,720,House::Subtitle(),Gold);
                 FString Main=Idle?FString::Printf(TEXT("DEAL   $%d"),PokerUnit):Drawing?FString(TEXT("DRAW")):Game.Due?FString::Printf(TEXT("CALL   $%d"),Game.Due):FString(TEXT("CHECK"));
                 const FString Captions[]={Idle?FString(TEXT("<  PREVIOUS GAME")):FString(TEXT("F   FOLD")),TEXT("SPACE   ")+Main,Idle?FString(TEXT("NEXT GAME  >")):Drawing||!Game.RaiseBy?FString():FString::Printf(TEXT("R   RAISE   $%d"),Game.Due+Game.RaiseBy)};
                 for(int i=0;i<3;i++)if(!Captions[i].IsEmpty()){

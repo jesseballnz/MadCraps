@@ -15,6 +15,8 @@ bool Act(int Action, float Chip, float& Rack, FString& Call);
 bool Pick(FVector Origin, FVector Direction, float Chip,float& Rack,bool Take=false);
 float SpinLeft();
 void ClearPick(float& Rack);
+bool TakeLine(FString& Clip,FString& Text);
+FString Subtitle();
 FVector Lens();
 FString Glass();
 }

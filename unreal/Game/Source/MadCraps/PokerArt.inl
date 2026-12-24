@@ -160,6 +160,7 @@ static void BuildPoker(AActor* Root){
         const int Side=S-2;
         const FVector Seat=SeatPos(S);
         if(auto* Guest=People::Spawn(Root,PokerAt+FVector(Side*96.,Side?53.:81.,-33),-Side*57,S)) Guest->SetRelativeScale3D(FVector(.94));
+        Sit[S-1]=Sitter(); Sit[S-1].R=People::Last; Sit[S-1].Seed=S*1.7f;
         const FVector Plaque=Seat+FVector(0,9,0);
         Part(Root,Table,Plaque,{34,5.9,.25},Gold);
         Part(Root,Table,Plaque+FVector(0,0,.13),{33.5,5.4,.1},Ebony);

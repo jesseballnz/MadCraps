@@ -68,6 +68,7 @@ static void Portrait(USceneComponent* H,int i){
     H->SetRelativeScale3D(V(i%2?.96:1.08,1.,i==2?.97:1.));
 }
 void Bend(USceneComponent* M,V A,V B){M->SetRelativeLocationAndRotation(A,FRotationMatrix::MakeFromZ(B-A).Rotator()); M->SetRelativeScale3D(V(1,1,(B-A).Size()/30.));}
+Seated Last;
 static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool Walking=false){
     Rig G;double side=i<2?1.:-1.; double w=i%2?16.:19.;
     auto* Body=Node(A,Root,Base);Surface Coat,Shirt,Trim;
@@ -80,6 +81,7 @@ static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool
         Pants.Draw(Hip,C(.018,.019,.023),i);
     }Trim.Draw(Body,Suit[i]*1.65f,i);
     G.Head=Node(A,Body,V(0,-1,55));Portrait(G.Head,i);
+    if(!RailSeat&&!Walking){Last=Seated();Last.Body=Body;Last.Head=G.Head;Last.W=w;}
     for(int d:{-1,1}){
         bool active=RailSeat && d==-side;auto* Parent=active?Root:Body;
         if(Walking){
@@ -98,6 +100,7 @@ static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool
         if(Walking){shoulder=V::ZeroVector;elbow=V(d*4.,2,-29);palm=V(d*3.,-5,-55);Hand->SetRelativeRotation(FRotator(0,0,-90));}
         Bend(U,shoulder,elbow);Bend(L,elbow,palm);Hand->SetRelativeLocation(palm);
         if(active){G.Upper=U;G.Lower=L;G.Hand=Hand;}
+        if(!RailSeat&&!Walking){int k=d>0;Last.U[k]=U;Last.L[k]=L;Last.H[k]=Hand;}
     }return G;
 }
 Rig Rail(AActor* A,V Base,int i){return Dress(A,A->GetRootComponent(),Base,i,true);}
