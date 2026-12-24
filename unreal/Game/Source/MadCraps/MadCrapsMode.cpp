@@ -200,11 +200,14 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; }
     if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Hover=-1; }
-    if(Wide && Elapsed<0 && !House::Seated()){
+    if(Elapsed<0 && !House::Seated() && AtSlots<0){
+        if(Press(EKeys::Z)){Wide=true;Zoom=56;Rail=90;Tilt=0;}
+        if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals)){Wide=true;Zoom=FMath::Min(66.f,Zoom+4.f);}
+        if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen)) Zoom=FMath::Max(-6.f,Zoom-4.f);
+    }
+    if(Wide && Elapsed<0 && !House::Seated() && AtSlots<0){
         Rail=FMath::Clamp(Rail+Step*92.f*(float(PC->IsInputKeyDown(EKeys::Left))-float(PC->IsInputKeyDown(EKeys::Right))),-140.f,140.f);
         Tilt=FMath::Clamp(Tilt+Step*23.f*(float(PC->IsInputKeyDown(EKeys::Up))-float(PC->IsInputKeyDown(EKeys::Down))),-12.f,21.f);
-        if(Press(EKeys::MouseScrollUp)) Zoom=FMath::Min(20.f,Zoom+4.f);
-        if(Press(EKeys::MouseScrollDown)) Zoom=FMath::Max(-6.f,Zoom-4.f);
         if(Press(EKeys::Home)){Rail=0; Tilt=0; Zoom=0;}
         if(Press(EKeys::H)) CleanView=!CleanView;
     }
@@ -218,6 +221,8 @@ void AMadCrapsHUD::Tick(float Dt)
         float Fov=float(Felt::Lens(VY>0?double(VX)/VY:16./9.));
         FVector Goal(0,-57,286); FRotator Aim(-78.73,90,0);
         const bool Flight=Wide && (Elapsed>=0 || Landing>0);
+        const bool SeatTest=FParse::Param(FCommandLine::Get(),TEXT("SeatReview"));
+        if(SeatTest){Wide=true;Zoom=FilmClock>8?56.f:0.f;Rail=FilmClock>8?90.f:0.f;}
         if(DieShot && S.TableActor){
             CleanView=true;
             if(S.TableActor->DiceA){ S.TableActor->DiceA->SetActorLocation(FVector(-7.f,-24,16)); S.TableActor->DiceA->SnapToFaces(6,0); }
@@ -266,6 +271,11 @@ void AMadCrapsHUD::Tick(float Dt)
             Goal=FVector(X,-268-55*Intro,151-45*Intro+1.1f*FMath::Sin(FilmClock*.71f));
             Aim=(FVector(X*.12,0,16+63*Intro)-Goal).Rotation(); Aim.Pitch+=Tilt;
             Fov=84.f+Intro*2-Zoom;
+            const double Close=FMath::SmoothStep(15.,54.,double(Zoom));
+            Goal=FMath::Lerp(Goal,FVector(Rail,-65,185),Close);
+            const FVector FocusBet(Rail,52,1);
+            FRotator BetAim=(FocusBet-Goal).Rotation();BetAim.Pitch+=Tilt;
+            Aim=FMath::Lerp(Aim,BetAim,Close);
             if(Flight){
                 const float U=Elapsed<0?1.f:FMath::Clamp(Elapsed,0.f,1.f);
                 const auto D0=Paths.Dice[0].At(FMath::Min(1.f,U+.045f));
@@ -283,6 +293,11 @@ void AMadCrapsHUD::Tick(float Dt)
         auto* Optics=Cam->GetCameraComponent();
         Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Fov,Alpha));
         if(DieShot||HouseShot||PeopleShot){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("SeatReview"))){
+        auto ShotAt=[&](float T,const TCHAR* Name){if(FilmClock>=T&&FilmClock-Step<T)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,true,false);};
+        ShotAt(5.4f,TEXT("RailA.png"));ShotAt(6.1f,TEXT("RailB.png"));ShotAt(7.8f,TEXT("RailC.png"));ShotAt(10.3f,TEXT("FarBets.png"));
+        if(FilmClock>11)FPlatformMisc::RequestExit(false);
     }
     // Only the isolated review process takes these frames and exits.
     if(Preview){

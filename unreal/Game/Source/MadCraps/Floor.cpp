@@ -19,12 +19,13 @@ struct Seat {
     float Wallet=0;
     uint64_t Rng=1;
     FVector At=FVector::ZeroVector;
-    Cell Grid[5][3];
+    Cell Grid[5][3],Top[5][3];
     TWeakObjectPtr<UPointLightComponent> Lamp;
     TWeakObjectPtr<USceneComponent> Body;
 };
 static Seat Bank[Machines];
 static TWeakObjectPtr<USceneComponent> Walker[3];
+static TWeakObjectPtr<USceneComponent> Legs[3][2],Arms[3][2];
 static bool Built=false;
 static float Age=0;
 static UStaticMeshComponent* Box(AActor* Owner,FVector P,FVector Size,FLinearColor Color,bool Round=false){
@@ -58,6 +59,9 @@ static void Show(Seat& S,int Reel,int Row,int Sym){
     if(G.Plate.IsValid()) if(auto* Mat=Cast<UMaterialInstanceDynamic>(G.Plate->GetMaterial(0)))
         Mat->SetVectorParameterValue(TEXT("Color"),InkOf(Sym));
     if(G.Glyph.IsValid()) G.Glyph->SetText(FText::FromString(Letter(Sym)));
+    auto& Mirror=S.Top[Reel][Row];
+    if(Mirror.Plate.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(Mirror.Plate->GetMaterial(0)))Mat->SetVectorParameterValue(TEXT("Color"),InkOf(Sym));
+    if(Mirror.Glyph.IsValid())Mirror.Glyph->SetText(FText::FromString(Letter(Sym)));
 }
 static int Symbol(const Seat& S,int Reel,float Stop,int Row){
     const int Base=FMath::FloorToInt(Stop);
@@ -83,8 +87,10 @@ FString Glass(int Machine){
 }
 static void Paint(Seat& S){
     const int Reels=S.Kind?3:5;
-    const float U=S.Spin>0?1.f-S.Spin*S.Spin:1.f;
+
     for(int Reel=0;Reel<Reels;Reel++){
+        const float T=FMath::Min(1.f,(1.f-S.Spin)/(.66f+.34f*Reel/(Reels-1)));
+        const float U=T*(2.f-T);
         const float Stop=S.Spin>0?FMath::Lerp(S.From[Reel],S.To[Reel],U):float(S.Stop[Reel]);
         for(int Row=0;Row<3;Row++) Show(S,Reel,Row,Symbol(S,Reel,Stop,Row));
     }
@@ -116,6 +122,11 @@ void Build(AActor* T){
         Label->ComponentTags.Add(TEXT("SlotBank"));
         Label->RegisterComponent();
         const int Reels=S.Kind?3:5;
+        const bool Topper=i==2||i==3||i==4||i==5;
+        if(Topper){
+            Box(T,S.At+FVector(0,-32,109),{80,6,50},Brass);
+            Box(T,S.At+FVector(0,-36,109),{77,3,47},Screen);
+        }
         for(int Reel=0;Reel<Reels;Reel++) for(int Row=0;Row<3;Row++){
             const FVector P=S.At+FVector((Reel-(Reels-1)/2.f)*8.6f,-24.2f,42.f-Row*9.2f);
             auto* Plate=Box(T,P,{7.6,1.2,8.2},InkOf(0));
@@ -131,6 +142,15 @@ void Build(AActor* T){
             Glyph->ComponentTags.Add(TEXT("SlotBank"));
             Glyph->RegisterComponent();
             S.Grid[Reel][Row]={Plate,Glyph,-1};
+            if(Topper){
+                const FVector Q=S.At+FVector((Reel-(Reels-1)*.5)*14,-38.5,123-Row*14);
+                auto* Tile=Box(T,Q,{13,1.5,13},InkOf(0));
+                auto* Mark=NewObject<UTextRenderComponent>(T);Mark->SetupAttachment(T->GetRootComponent());
+                Mark->SetRelativeLocation(Q+FVector(0,-1.1,0));Mark->SetRelativeRotation(FRotator(0,-90,0));
+                Mark->SetHorizontalAlignment(EHTA_Center);Mark->SetVerticalAlignment(EVRTA_TextCenter);
+                Mark->SetTextRenderColor(FColor(14,9,12));Mark->SetWorldSize(10);Mark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Mark->RegisterComponent();S.Top[Reel][Row]={Tile,Mark,-1};
+            }
         }
         auto* Lamp=NewObject<UPointLightComponent>(T);
         Lamp->SetupAttachment(T->GetRootComponent());
@@ -153,7 +173,14 @@ void Build(AActor* T){
         Paint(Bank[0]);
     }
     for(int i=0;i<3;i++){
-        Walker[i]=People::Spawn(T,FVector::ZeroVector,0,i);
+        Walker[i]=People::Spawn(T,FVector::ZeroVector,0,100+i);
+        TArray<USceneComponent*> Parts;Walker[i]->GetChildrenComponents(true,Parts);
+        for(auto* Part:Parts){
+            if(Part->ComponentHasTag(TEXT("SwingL")))Arms[i][0]=Part;
+            if(Part->ComponentHasTag(TEXT("SwingR")))Arms[i][1]=Part;
+            if(Part->ComponentHasTag(TEXT("StrideL")))Legs[i][0]=Part;
+            if(Part->ComponentHasTag(TEXT("StrideR")))Legs[i][1]=Part;
+        }
     }
 }
 bool Spin(int Machine,float& Dollars,int LineCents,FString& Call){
@@ -176,7 +203,7 @@ bool Spin(int Machine,float& Dollars,int LineCents,FString& Call){
     S.Win=Units*LineCents;
     for(int i=0;i<Reels;i++){
         S.From[i]=float(S.Stop[i]);
-        S.To[i]=float(Target[i]+Stops*(3+i));
+        S.To[i]=float(Target[i]+Stops);
         S.Stop[i]=Target[i];
     }
     S.Spin=1.f;
@@ -210,15 +237,23 @@ Pulse Tick(float Dt,int PlayerAt){
         Paint(S);
         if(S.Lamp.IsValid()) S.Lamp->SetIntensity(S.Spin>0?400.f:(S.Win>S.Stake && S.Cool>1.f?1800.f:40.f));
         if(S.Body.IsValid()){
+            S.Body->SetVisibility(i!=PlayerAt,true);
             const float Lean=S.Spin>0?5.f:FMath::Sin(Age*1.3f+i)*1.4f;
             S.Body->SetRelativeRotation(FRotator(Lean, 180+FMath::Sin(Age*.7f+i)*6.f, 0));
         }
     }
     Age+=Dt;
     for(int i=0;i<3;i++) if(Walker[i].IsValid()){
-        const float A=Age*(.22f+i*.05f)+i*2.1f;
-        Walker[i]->SetRelativeLocation(FVector(FMath::Sin(A)*430.f, 250.f+FMath::Cos(A)*150.f, -90.f));
-        Walker[i]->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(A)+90.f,0));
+        // Stadium-shaped aisle between the history board, service ledges and columns.
+        constexpr double R=48.,L=208.,Arc=PI*R,Loop=2*(L+Arc);
+        const double Distance=Age*72.+i*Loop/3.;
+        double u=FMath::Fmod(Distance,Loop);bool Back=u>=L+Arc;if(Back)u-=L+Arc;
+        const double Angle=FMath::Max(0.,(u-L)/R),Sign=Back?-1.:1.;
+        const double X=u<L?u-L*.5:L*.5+R*sin(Angle);
+        double Phase=Distance*PI/46.;
+        Walker[i]->SetRelativeLocationAndRotation(FVector(Sign*X,224-Sign*R*cos(Angle),-90+.95*(1-cos(2*Phase))),FRotator(0,90+FMath::RadiansToDegrees(Angle)+(Back?180:0),0));
+        for(int j=0;j<2;j++)if(Arms[i][j].IsValid())Arms[i][j]->SetRelativeRotation(FRotator(0,0,(j?-17.:17.)*sin(Phase)));
+        for(int j=0;j<2;j++)if(Legs[i][j].IsValid())Legs[i][j]->SetRelativeRotation(FRotator(0,0,(j?15.:-15.)*sin(Phase)));
     }
     return Out;
 }
