@@ -1,3 +1,4 @@
+#include "People.h"
 #include "Floor.h"
 #include "Slots.h"
 #include "Components/StaticMeshComponent.h"
@@ -142,25 +143,7 @@ void Build(AActor* T){
         Lamp->RegisterComponent();
         S.Lamp=Lamp;
         if(i!=0){
-            const FLinearColor Skin[]={{.62,.34,.2},{.86,.62,.4},{.36,.16,.09},{.74,.45,.28},{.5,.24,.14},{.8,.55,.36}};
-            const FLinearColor Coat[]={{.05,.08,.2},{.35,.02,.05},{.02,.16,.1},{.2,.05,.28},{.08,.08,.1},{.4,.16,.04}};
-            auto* Root=NewObject<USceneComponent>(T);
-            Root->SetupAttachment(T->GetRootComponent());
-            Root->SetRelativeLocation(S.At+FVector(0,-36,-78));
-            Root->RegisterComponent();
-            S.Body=Root;
-            auto Limb=[&](FVector P,FVector Size,FLinearColor C,bool Round){
-                auto* M=Box(T,FVector::ZeroVector,Size,C,Round);
-                M->AttachToComponent(Root,FAttachmentTransformRules::KeepRelativeTransform);
-                M->SetRelativeLocation(P);
-            };
-            Limb({0,0,78},{26,16,42},Coat[i%6],false);
-            Limb({0,-2,108},{16,16,18},Skin[i%6],true);
-            Limb({0,1,118},{17,16,10},Coat[i%6],true);
-            Limb({-16,2,86},{8,8,28},Coat[i%6],true);
-            Limb({16,2,86},{8,8,28},Coat[i%6],true);
-            Limb({-7,-2,28},{9,9,40},FLinearColor(.08,.07,.09),true);
-            Limb({7,-2,28},{9,9,40},FLinearColor(.08,.07,.09),true);
+            S.Body=People::Spawn(T,S.At+FVector(0,-55,-90),180,i);
         }
         for(int Reel=0;Reel<5;Reel++) S.Stop[Reel]=int(Slots::Mix(S.Rng)%(S.Kind?Slots::Bells::Stops:Slots::Lights::Stops));
         Paint(S);
@@ -170,23 +153,7 @@ void Build(AActor* T){
         Paint(Bank[0]);
     }
     for(int i=0;i<3;i++){
-        auto* Root=NewObject<USceneComponent>(T);
-        Root->SetupAttachment(T->GetRootComponent());
-        Root->RegisterComponent();
-        Walker[i]=Root;
-        auto Limb=[&](FVector P,FVector Size,FLinearColor C,bool Round){
-            auto* M=Box(T,FVector::ZeroVector,Size,C,Round);
-            M->AttachToComponent(Root,FAttachmentTransformRules::KeepRelativeTransform);
-            M->SetRelativeLocation(P);
-        };
-        const FLinearColor Coat[]={{.12,.02,.03},{.02,.08,.16},{.1,.08,.04}};
-        const FLinearColor Skin[]={{.72,.46,.3},{.45,.22,.13},{.84,.66,.48}};
-        Limb({0,0,86},{24,16,46},Coat[i],false);
-        Limb({0,-1,118},{16,16,18},Skin[i],true);
-        Limb({-8,0,32},{8,8,42},FLinearColor(.07,.07,.08),true);
-        Limb({8,0,32},{8,8,42},FLinearColor(.07,.07,.08),true);
-        Limb({-14,4,96},{7,7,30},Coat[i],true);
-        Limb({14,4,96},{7,7,30},Coat[i],true);
+        Walker[i]=People::Spawn(T,FVector::ZeroVector,0,i);
     }
 }
 bool Spin(int Machine,float& Dollars,int LineCents,FString& Call){
@@ -244,7 +211,7 @@ Pulse Tick(float Dt,int PlayerAt){
         if(S.Lamp.IsValid()) S.Lamp->SetIntensity(S.Spin>0?400.f:(S.Win>S.Stake && S.Cool>1.f?1800.f:40.f));
         if(S.Body.IsValid()){
             const float Lean=S.Spin>0?5.f:FMath::Sin(Age*1.3f+i)*1.4f;
-            S.Body->SetRelativeRotation(FRotator(Lean, FMath::Sin(Age*.7f+i)*6.f, 0));
+            S.Body->SetRelativeRotation(FRotator(Lean, 180+FMath::Sin(Age*.7f+i)*6.f, 0));
         }
     }
     Age+=Dt;

@@ -211,6 +211,7 @@ void AMadCrapsHUD::Tick(float Dt)
     if(!Wide) CleanView=false;
 
     Landing=FMath::Max(0.f,Landing-Step);
+    SlotArrival=AtSlots<0?0.f:FMath::Min(2.2f,SlotArrival+Step);
     if(Mode->TableCamera){
         auto* Cam=Mode->TableCamera.Get();
         int32 VX=0,VY=0; PC->GetViewportSize(VX,VY);
@@ -223,7 +224,11 @@ void AMadCrapsHUD::Tick(float Dt)
             if(S.TableActor->DiceB){ S.TableActor->DiceB->SetActorLocation(FVector(7.f,-24,16)); S.TableActor->DiceB->SnapToFaces(5,0); }
             Goal=FVector(11,-58,38); Aim=(FVector(0,-24,16)-Goal).Rotation(); Fov=34.f;
         }else if(PeopleShot){
-            if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
+            if(FilmClock<2.5f){Goal=FVector(0,172,85);Aim=(FVector(0,438,14)-Goal).Rotation();Fov=83.f;}
+            else if(FilmClock<5.f){Goal=FVector(-560,-351,280);Aim=FRotator(-30.8,90,0);Fov=70.f;}
+            else if(FilmClock<7.f){Goal=FVector(560,-370,242);Aim=FRotator(-22.5,90,0);Fov=72.f;}
+            else if(FilmClock>10.4f){Goal=FVector(100,-375,129);Aim=FRotator(-8,103,0);Fov=83.f;}
+            else if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
             else { Goal=FVector(0,-20,130); Aim=(FVector(0,530,58)-Goal).Rotation(); Fov=34.f; }
         }else if(HouseShot){
             CleanView=true;
@@ -240,16 +245,20 @@ void AMadCrapsHUD::Tick(float Dt)
             }
         }else if(House::Seated()){
             const FVector Seat=House::Lens();
+            const float Establish=FMath::Clamp(float((-Seat.Y-60.)/165.),0.f,1.f);
             if(House::Seat()==1){
-                Goal=Seat+FVector(0,-78,72); Aim=(Seat+FVector(0,86,4)-Goal).Rotation(); Fov=56.f;
+                Goal=Seat+FVector(0,-78,72); Aim=(Seat+FVector(0,86,4)-Goal).Rotation(); Fov=56.f+16.f*Establish;
             }else{
-                Goal=Seat+FVector(0,-96,62); Aim=(Seat+FVector(0,8,0)-Goal).Rotation(); Fov=48.f;
+                Goal=Seat+FVector(0,-96,62); Aim=(Seat+FVector(0,8,0)-Goal).Rotation(); Fov=48.f+22.f*Establish;
             }
         }else if(AtSlots>=0){
             const FVector Seat=Floor::Lens(AtSlots);
             Goal=Seat+FVector(0,-28,42);
             Aim=(Seat+FVector(0,20,8)-Goal).Rotation();
-            Fov=48.f;
+            const double Room=1.-FMath::SmoothStep(.8,2.2,double(SlotArrival));
+            Goal=FMath::Lerp(Goal,FVector(0,172,85),Room);
+            Aim=FMath::Lerp(Aim,(FVector(0,438,14)-FVector(0,172,85)).Rotation(),Room);
+            Fov=48.f+35.f*Room;
         }else if(Wide){
             const float t=FMath::Clamp(FilmClock/4.5f,0.f,1.f);
             const float Intro=1-t*t*(3-2*t);
@@ -296,10 +305,20 @@ void AMadCrapsHUD::Tick(float Dt)
     if(HouseShot && FilmClock>=3.4f && FilmClock-Step<3.4f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("WheelRoom.png"),true,false);
     if(HouseShot && FilmClock>=4.8f && FilmClock-Step<4.8f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("WheelClose.png"),true,false);
     if(HouseShot && FilmClock>=5.6f) FPlatformMisc::RequestExit(false);
+    if(PeopleShot){
+        auto Frame=[&](float When,const TCHAR* File){if(FilmClock>=When && FilmClock-Step<When)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/File,true,false);};
+        Frame(2.f,TEXT("SlotHall.png")); Frame(4.f,TEXT("PokerHall.png")); Frame(6.f,TEXT("WheelHall.png"));
+    }
     if(PeopleShot && FilmClock>=8.f && FilmClock-Step<8.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("People.png"),true,false);
     if(PeopleShot && FilmClock>=8.7f && FilmClock-Step<8.7f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishA.png"),true,false);
     if(PeopleShot && FilmClock>=10.1f && FilmClock-Step<10.1f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("FishB.png"),true,false);
-    if(PeopleShot && FilmClock>=10.6f) FPlatformMisc::RequestExit(false);
+    if(PeopleShot && FilmClock>=10.4f){
+        int Next=FMath::Min(3,int((FilmClock-10.4f)/1.6f));
+        if(Next!=Venue){Venue=Next;Pit::Room(S.TableActor,Venue);}
+        float When=11.55f+Next*1.6f;
+        if(FilmClock>=When && FilmClock-Step<When)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Venue%d.png"),Next),true,false);
+        if(FilmClock>17.f)FPlatformMisc::RequestExit(false);
+    }
     if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
     if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
     if(House::Seated()){

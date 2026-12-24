@@ -1,3 +1,4 @@
+#include "People.h"
 #include "House.h"
 #include "Cards.h"
 #include "Roulette.h"
@@ -17,9 +18,11 @@ static Cards::Card Hole[4][4], Board[5], Draw[4][5];
 static int Drawn[4]={}, Streets=0;
 static uint64_t Rng=0xC0FFEEULL;
 static TWeakObjectPtr<UTextRenderComponent> FeltCards[4][5], BoardText[5], Status, WheelRead[16], CrapsRead[12];
-static TWeakObjectPtr<UStaticMeshComponent> BallMesh, SpinCell[8], PokerGlass, PokerSmoke[3];
+static TWeakObjectPtr<UStaticMeshComponent> BallMesh, SpinCell[8];
 static TWeakObjectPtr<UTextRenderComponent> SpinRead[8];
 static float RoomLife=0;
+static constexpr float EntryHold=.85f, EntryMove=1.35f;
+static float EntryTime=EntryHold+EntryMove;
 static TWeakObjectPtr<USceneComponent> WheelHead;
 static FVector WheelCenter;
 static float SpinYaw=0;
@@ -139,6 +142,8 @@ void Build(AActor* Root){
     for(int x=-3;x<=3;x++) for(int y=-2;y<=2;y++)
         Box(Root,PokerAt+FVector(x*36.f,y*32.f,19.2f),{14,14,.35},(x+y)%2?FLinearColor(.55,.1,.08):FLinearColor(.72,.52,.18));
     Box(Root,PokerAt+FVector(0,0,40),{210,128,8},Wood,true);
+    Box(Root,PokerAt+FVector(0,0,53),{190,108,18},Wood,true);
+    Box(Root,PokerAt+FVector(0,0,60),{201,119,5.8},Cloth,true);
     for(const FVector Leg: {FVector(70,40,28),FVector(-70,40,28),FVector(70,-40,28),FVector(-70,-40,28)})
         Box(Root,PokerAt+Leg,{8,8,36},FLinearColor(.1,.03,.02),true);
     Box(Root,PokerAt+FVector(0,0,63.6),{198,116,1.4},Brass,true);
@@ -153,10 +158,10 @@ void Build(AActor* Root){
     Ink(Root,PokerAt+FVector(0,4,67.4),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("BET"),4.2f,FColor(232,196,110));
     for(int s=0;s<8;s++){
         const float A=s/8.f*2.f*PI;
-        const FVector Seat=PokerAt+FVector(FMath::Cos(A)*96,FMath::Sin(A)*58,0);
+        const FVector Seat=PokerAt+FVector(FMath::Cos(A)*116,FMath::Sin(A)*79,0);
         Box(Root,Seat+FVector(0,0,48),{28,28,4},Brass,true);
         Box(Root,Seat+FVector(0,0,54),{24,24,10},Cloth,true);
-        Box(Root,Seat+FVector(-FMath::Cos(A)*12,-FMath::Sin(A)*12,70),{22,6,16},Cloth);
+        Box(Root,Seat+FVector(FMath::Cos(A)*12,FMath::Sin(A)*12,65),{24,6,23},Cloth)->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(A)-90,0));
         Box(Root,Seat+FVector(0,0,36),{4,4,28},FLinearColor(.1,.03,.02),true);
     }
     const FLinearColor Denom[]={{.72,.04,.04},{.04,.16,.55},{.04,.42,.16},{.08,.06,.1},{.9,.86,.74}};
@@ -176,15 +181,11 @@ void Build(AActor* Root){
     }
     Box(Root,PokerAt+FVector(48,-28,67.2),{7,5,.4},FLinearColor(.92,.9,.84));
     Ink(Root,PokerAt+FVector(48,-28,67.6),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("D"),2.2f,FColor(20,16,12));
-    PokerGlass=Box(Root,PokerAt+FVector(46,-18,72),{5.4,5.4,8.5},FLinearColor(.62,.78,.86),true);
-    Box(Root,PokerAt+FVector(46,-18,71.2),{4.2,4.2,4.2},FLinearColor(.72,.38,.1),true);
-    Box(Root,PokerAt+FVector(-58,-16,67.3),{8,8,1.2},FLinearColor(.2,.18,.16),true);
-    Box(Root,PokerAt+FVector(-56,-16,68),{0.5,3.4,0.5},FLinearColor(.9,.88,.8));
-    for(int p=0;p<3;p++) PokerSmoke[p]=Box(Root,PokerAt+FVector(-56,-16,72),{1.4,1.4,1.4},FLinearColor(.7,.7,.68),true);
-    for(int s=0;s<6;s++){
-        const float A=s/6.f*2.f*PI;
-        Box(Root,PokerAt+FVector(FMath::Cos(A)*78,FMath::Sin(A)*46,58),{28,28,4},Brass,true);
-        Box(Root,PokerAt+FVector(FMath::Cos(A)*78,FMath::Sin(A)*46,62),{22,22,10},Cloth,true);
+    Box(Root,PokerAt+FVector(46,-18,71),{5.4,5.4,8.5},FLinearColor(.31,.125,.035),true);
+    Box(Root,PokerAt+FVector(46,-18,75.3),{5.55,5.55,.4},FLinearColor(.82,.72,.51),true);
+    for(int i=-1;i<=1;i++){
+        auto* Player=People::Spawn(Root,PokerAt+FVector(i*90.,i?49.:76.,-33),-i*57,i+1);
+        Player->SetRelativeScale3D(FVector(.94));
     }
     const auto Up=FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator();
     for(int Seat=0;Seat<4;Seat++){
@@ -193,8 +194,8 @@ void Build(AActor* Root){
     }
     for(int i=0;i<5;i++) BoardText[i]=Ink(Root,PokerAt+FVector((i-2)*9,0,68.2),Up,TEXT(""),3.4f,FColor(244,236,214));
     Status=Ink(Root,PokerAt+FVector(0,-46,84),FRotator(0,-90,0),TEXT("HOLD'EM"),4.2f,FColor(255,214,120));
-    Ink(Root,PokerAt+FVector(0,62,96),FRotator(0,-90,0),TEXT("POKER ROOM"),5.5f,FColor(255,214,120));
-    Box(Root,PokerAt+FVector(0,78,78),{150,8,28},{.02,.015,.02});
+    Ink(Root,PokerAt+FVector(0,133,157),FRotator(0,-90,0),TEXT("POKER ROOM"),5.5f,FColor(255,214,120));
+    Box(Root,PokerAt+FVector(0,139,155),{150,8,29},{.02,.015,.02});
     CrapsRead[0]=Ink(Root,FVector(0,132,78),FRotator(0,-90,0),TEXT("LAST ROLLS"),3.6f,FColor(255,214,120));
     Box(Root,FVector(0,138,70),{220,6,22},{.015,.012,.02});
     Lamp(PokerAt+FVector(0,0,150),FLinearColor(1,.82,.55));
@@ -352,8 +353,19 @@ void NoteRoll(int A, int B){
 }
 bool Seated(){ return Where>=0; }
 int Seat(){ return Where; }
-void Toggle(int Which){ Where=Where==Which?-1:Which; }
-FVector Lens(){ return Where==1?WheelAt+FVector(0,-48,66):PokerAt+FVector(0,-10,68); }
+void Toggle(int Which){
+    Where=Where==Which?-1:Which;
+    EntryTime=0.f;
+}
+FVector Lens(){
+    // Mode adds a fixed eye offset and smooths the actual camera. Move the
+    // target back along each viewing axis, lifting slightly to show the room.
+    const bool WheelView=Where==1;
+    const FVector Seat=WheelView?WheelAt+FVector(0,-48,66):PokerAt+FVector(0,-10,68);
+    const FVector Pull=WheelView?FVector(0,-234,104):FVector(0,-235,150);
+    const double U=FMath::Clamp(double(EntryTime-EntryHold)/EntryMove,0.,1.);
+    return Seat+Pull*(1.-U*U*(3.-2.*U));
+}
 FString Glass(){
     if(Where==1){
         const TCHAR* Names[]={TEXT("straight"),TEXT("red"),TEXT("black"),TEXT("odd"),TEXT("even"),TEXT("low"),TEXT("high"),TEXT("dozen"),TEXT("column")};
@@ -371,15 +383,7 @@ FString Glass(){
 }
 void Tick(float Dt, float& Rack, FString& Note){
     RoomLife+=Dt;
-    if(PokerGlass.IsValid()){
-        const float Sip=FMath::Max(0.f,FMath::Sin(RoomLife*.9f))*12.f;
-        PokerGlass->SetRelativeLocation(PokerAt+FVector(46,-18,72+Sip));
-    }
-    for(int p=0;p<3;p++) if(PokerSmoke[p].IsValid()){
-        const float t=FMath::Fmod(RoomLife*.6f+p*.33f,1.f);
-        PokerSmoke[p]->SetRelativeLocation(PokerAt+FVector(-56+FMath::Sin(t*7+p)*3,-16-t*8,70+t*16));
-        PokerSmoke[p]->SetRelativeScale3D(FVector(.8f+t*2.6f)/100.f);
-    }
+    if(Seated()) EntryTime=FMath::Min(EntryTime+Dt,EntryHold+EntryMove);
     if(Spin<=0 || !BallMesh.IsValid()) return;
     Spin=FMath::Max(0.f,Spin-Dt);
     Ball+=Dt*(6.f+Spin*26.f);

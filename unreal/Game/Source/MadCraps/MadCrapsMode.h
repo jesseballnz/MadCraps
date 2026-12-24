@@ -36,7 +36,7 @@ public:
     int32 DealerIndex=0,Venue=0;
     bool Wide=true, CleanView=false;
     Toss::Pair Paths;
-    float FilmClock=0, Rail=0, Tilt=0, Zoom=0, Landing=0;
+    float SlotArrival=0, FilmClock=0, Rail=0, Tilt=0, Zoom=0, Landing=0;
     int32 CaptureStep=0;
     bool Preview=false, HasInput=false;
 

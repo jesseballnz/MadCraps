@@ -1,107 +1,93 @@
 #include "People.h"
-#include "Components/PoseableMeshComponent.h"
-#include "Components/SkinnedMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
+#include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
-
+#include "GameFramework/Actor.h"
 namespace People {
-static void Paint(USkinnedMeshComponent* Mesh, UMaterialInterface* Skin, UMaterialInterface* Eye, UMaterialInterface* Teeth, UMaterialInterface* Lash, FLinearColor Tone){
-    if(!Mesh) return;
-    const int N=Mesh->GetNumMaterials();
-    for(int i=0;i<N;i++){
-        const FString Slot=Mesh->GetMaterialSlotNames().IsValidIndex(i)?Mesh->GetMaterialSlotNames()[i].ToString():FString();
-        const FString Name=Slot.ToLower();
-        UMaterialInterface* Pick=Skin;
-        if(Name.Contains(TEXT("eye"))) Pick=Eye?Eye:Skin;
-        else if(Name.Contains(TEXT("teeth"))||Name.Contains(TEXT("saliva"))||Name.Contains(TEXT("cartilage"))) Pick=Teeth?Teeth:Skin;
-        else if(Name.Contains(TEXT("lash"))) Pick=Lash?Lash:Skin;
-        if(!Pick) continue;
-        auto* Mid=UMaterialInstanceDynamic::Create(Pick, Mesh);
-        if(!Mid){ Mesh->SetMaterial(i,Pick); continue; }
-        Mid->SetVectorParameterValue(TEXT("Color"), Tone);
-        Mid->SetVectorParameterValue(TEXT("Basecolor Face Frontal Main"), Tone);
-        Mesh->SetMaterial(i, Mid);
-    }
+#include "GuestHead.inl"
+using C=FLinearColor;
+using V=FVector;
+static USceneComponent* Node(AActor* A,USceneComponent* Parent,V P){
+    auto* M=NewObject<USceneComponent>(A); M->SetupAttachment(Parent); M->SetRelativeLocation(P); M->RegisterComponent();return M;
 }
-static void Cloth(AActor* Owner, USceneComponent* Body, FName Bone, FVector Loc, FVector Size, FLinearColor Color, bool Round){
-    auto* M=NewObject<UStaticMeshComponent>(Owner);
-    M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Round?TEXT("/Engine/BasicShapes/Cylinder.Cylinder"):TEXT("/Engine/BasicShapes/Cube.Cube")));
-    M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    M->AttachToComponent(Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bone);
-    M->SetRelativeLocation(Loc);
-    M->SetRelativeScale3D(Size/100.f);
-    if(auto* Base=LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
-        if(auto* Mat=M->CreateDynamicMaterialInstance(0, Base)) Mat->SetVectorParameterValue(TEXT("Color"), Color);
-    M->SetCastShadow(true);
-    M->RegisterComponent();
-}
-USceneComponent* Spawn(AActor* Owner, FVector Feet, float Yaw, int Variant){
-    if(!Owner) return nullptr;
-    auto* BodyMesh=LoadObject<USkeletalMesh>(nullptr, TEXT("/MetaHumanCharacter/Body/IdentityTemplate/SKM_Body.SKM_Body"));
-    auto* FaceMesh=LoadObject<USkeletalMesh>(nullptr, TEXT("/MetaHumanCharacter/Face/SKM_Face.SKM_Face"));
-    auto* Skin=LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHumanCharacter/Lookdev_UHM/Skin/Materials/MI_skin_unified_MH_preset.MI_skin_unified_MH_preset"));
-    auto* Eye=LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHumanCharacter/Lookdev_UHM/Eye/Materials/MI_eye_eyeball_unified_MH_preset.MI_eye_eyeball_unified_MH_preset"));
-    auto* Teeth=LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHumanCharacter/Lookdev_UHM/Teeth/Materials/MI_teeth_unified_MH_preset.MI_teeth_unified_MH_preset"));
-    auto* Lash=LoadObject<UMaterialInterface>(nullptr, TEXT("/MetaHumanCharacter/Materials/M_Eyelashes_Cards.M_Eyelashes_Cards"));
-    if(!BodyMesh || !FaceMesh){
-        UE_LOG(LogTemp, Error, TEXT("HUMAN_MISSING body=%d face=%d"), BodyMesh!=nullptr, FaceMesh!=nullptr);
-        return nullptr;
+struct Band {double Z,X,Y,Offset=0,Shift=0;};
+struct Surface {
+    TArray<V> P,N; TArray<int32> I;
+    void Tri(int a,int b,int c){I.Append({a,c,b});}
+    void Loft(std::initializer_list<Band> Rows){
+        const int S=24; int r=0;
+        for(auto B:Rows){int start=P.Num();for(int j=0;j<S;j++){
+            double t=j*2*PI/S;P.Add(V(B.Shift+B.X*cos(t),B.Offset+B.Y*sin(t),B.Z));
+            if(r){int a=start+j,b=start+(j+1)%S;Tri(a-S,b-S,b);Tri(a-S,b,a);}
+        }r++;}
     }
-    auto* Root=NewObject<USceneComponent>(Owner);
-    Root->SetupAttachment(Owner->GetRootComponent());
-    Root->SetRelativeLocation(Feet);
-    Root->SetRelativeRotation(FRotator(0,Yaw,0));
-    Root->RegisterComponent();
-    auto* Body=NewObject<UPoseableMeshComponent>(Owner);
-    Body->SetupAttachment(Root);
-    Body->SetSkinnedAssetAndUpdate(BodyMesh);
-    Body->SetForcedLOD(1);
-    Body->SetRelativeScale3D(FVector(0.94f+0.03f*(Variant%3)));
-    Body->SetCastShadow(false);
-    Body->SetVisibility(false);
-    Body->RegisterComponent();
-    auto* Face=NewObject<UPoseableMeshComponent>(Owner);
-    Face->SetSkinnedAssetAndUpdate(FaceMesh);
-    Face->SetForcedLOD(1);
-    Face->SetupAttachment(Root);
-    Face->SetRelativeLocation(FVector(0,0,0));
-    Face->SetRelativeRotation(FRotator(0,0,0));
-    Face->SetRelativeScale3D(FVector(1));
-    Face->SetCastShadow(true);
-    Face->RegisterComponent();
-    const FLinearColor Tones[]={
-        FLinearColor(.55f,.34f,.24f), FLinearColor(.79f,.58f,.42f),
-        FLinearColor(.36f,.20f,.13f), FLinearColor(.66f,.42f,.30f)
-    };
-    const FLinearColor Tone=Tones[Variant%4];
-    auto* Flat=LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    auto Tint=[&](USkinnedMeshComponent* Mesh, FLinearColor Color){
-        if(!Mesh||!Flat) return;
-        for(int i=0;i<Mesh->GetNumMaterials();i++){
-            auto* Mid=UMaterialInstanceDynamic::Create(Flat, Mesh);
-            Mid->SetVectorParameterValue(TEXT("Color"), Color);
-            Mesh->SetMaterial(i, Mid);
-        }
-    };
-    Tint(Body, FLinearColor(.05f,.045f,.04f));
-    Paint(Face, Skin?Skin:Flat, Eye, Teeth, Lash, Tone);
-    if(!Skin) Tint(Face, Tone);
-    const FLinearColor Suit[]={
-        FLinearColor(.04f,.05f,.08f), FLinearColor(.10f,.02f,.03f),
-        FLinearColor(.02f,.07f,.06f), FLinearColor(.16f,.12f,.08f)
-    };
-    const FLinearColor Wool=Suit[Variant%4];
-    Cloth(Owner, Root, NAME_None, {0,0,100}, {42,24,36}, Wool, false);
-    Cloth(Owner, Root, NAME_None, {0,0,64}, {36,22,40}, Wool, false);
-    Cloth(Owner, Root, NAME_None, {-9,0,30}, {16,16,44}, Wool, true);
-    Cloth(Owner, Root, NAME_None, {9,0,30}, {16,16,44}, Wool, true);
-    Cloth(Owner, Root, NAME_None, {-22,0,100}, {12,12,36}, Wool, true);
-    Cloth(Owner, Root, NAME_None, {22,0,100}, {12,12,36}, Wool, true);
-    const FVector HeadAt=Body->GetBoneLocation(TEXT("head"), EBoneSpaces::ComponentSpace);
-    UE_LOG(LogTemp, Display, TEXT("HUMAN_READY slots=%d bones=%d head=%s"), Face->GetNumMaterials(), Body->GetNumBones(), *HeadAt.ToString());
-    return Root;
+    void Draw(USceneComponent* Parent,C Tint){
+        if(!I.Num())return;
+        N.Init(V::ZeroVector,P.Num());for(int k=0;k<I.Num();k+=3){int a=I[k],b=I[k+1],c=I[k+2];V D=V::CrossProduct(P[c]-P[a],P[b]-P[a]);N[a]+=D;N[b]+=D;N[c]+=D;}
+        for(auto& D:N)D.Normalize();
+        auto* M=NewObject<UProceduralMeshComponent>(Parent->GetOwner());M->SetupAttachment(Parent);M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        M->CreateMeshSection(0,P,I,N,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+        auto* Mat=UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")),M);
+        Mat->SetVectorParameterValue(TEXT("Color"),Tint);M->SetMaterial(0,Mat);M->RegisterComponent();
+    }
+};
+static const C Skin[]={{.46,.21,.115},{.74,.422,.27},{.245,.097,.046},{.61,.32,.19}};
+static const C Hair[]={{.026,.013,.008},{.20,.054,.018},{.17,.14,.12},{.016,.009,.006}};
+static const C Suit[]={{.019,.042,.071},{.19,.014,.035},{.046,.044,.051},{.009,.095,.079}};
+static void Portrait(USceneComponent* H,int i){
+    Surface Face,Lips,Scalp,Eye,Iris,Brows;
+    for(auto& Q:HeadPoints){V p(Q[0]*.01,Q[1]*.01,Q[2]*.01);Face.P.Add(p);}
+    Lips.P=Face.P;
+    for(auto& F:HeadFaces){V p=(Face.P[F[0]]+Face.P[F[1]]+Face.P[F[2]])/3.;
+        bool lip=p.Y<-14.3 && FMath::Square(p.X/2.65)+FMath::Square((p.Z-6.9)/.88)<1;
+        (lip?Lips:Face).Tri(F[0],F[1],F[2]);}
+    Face.Draw(H,Skin[i]);Lips.Draw(H,i%2?C(.32,.042,.034):C(.29,.087,.065));
+    for(double x:{-3.07,3.07}){
+        Eye.Loft({{12.6,.1,.1,-12.6,x},{13.3,1.16,1.23,-12.6,x},{13.88,1.32,1.45,-12.6,x},{14.5,1.15,1.22,-12.6,x},{15.2,.1,.1,-12.6,x}});
+        Iris.Loft({{13.18,.02,.02,-13.94,x},{13.56,.56,.16,-13.94,x},{14.1,.6,.18,-13.94,x},{14.44,.04,.02,-13.94,x}});
+        Brows.Loft({{15.36,1.74,.19,-14.13,x},{15.65,2.04,.32,-14.12,x},{15.94,1.3,.12,-14.1,x}});
+    }
+    Eye.Draw(H,C(.57,.49,.41));Iris.Draw(H,C(.026,.016,.01));Brows.Draw(H,Hair[i]);
+    // Hairline follows the temples, ears and nape rather than a separate hat.
+    for(int r=0;r<=14;r++)for(int j=0;j<64;j++){
+        double a=2*PI*j/64,front=FMath::Max(0.,-sin(a)),u=r/14.;
+        double end=(i%2?-6.:7.)+(i%2?25.:12.)*FMath::SmoothStep(.22,.84,front)+.32*sin(5*a+i);
+        double z=end+(27.9-end)*u;
+        double rad=sqrt(FMath::Max(.0001,1-FMath::Square(FMath::Max(0.,z-16.)/11.91)));
+        double strand=1+.018*cos(19*a+u*3)+.035*sin(3*a+i);
+        int k=Scalp.P.Add(V(8.65*rad*cos(a)*strand-1.1*u*u,5.7*-1+11.26*rad*sin(a)*strand,z));
+        if(r){int b=j==63?k-63:k+1;Scalp.Tri(k-64,b-64,b);Scalp.Tri(k-64,b,k);}
+    }
+    Scalp.Draw(H,Hair[i]);
+    H->SetRelativeScale3D(V(i%2?.96:1.08,1.,i==2?.97:1.));
+}
+void Bend(USceneComponent* M,V A,V B){M->SetRelativeLocationAndRotation(A,FRotationMatrix::MakeFromZ(B-A).Rotator()); M->SetRelativeScale3D(V(1,1,(B-A).Size()/30.));}
+static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat){
+    Rig G;double side=i<2?1.:-1.; double w=i%2?16.:19.;
+    auto* Body=Node(A,Root,Base);Surface Coat,Shirt,Trim,Pants;
+    Coat.Loft({{-16,15,10},{-9,16,11},{10,w*.79,10},{28,w*.92,12,-1},{43,w,12,-2},{49,w+1,10,-2},{52,w-2,8,-2},{55,7,6,-2},{55.2,0,0,-2}});Coat.Draw(Body,Suit[i]);
+    Shirt.Loft({{24,.12,.15,-12.9},{39,4,1.35,-13.8},{48,6,2.2,-12},{54,6,3,-7},{57,5,4,-4}});Shirt.Draw(Body,i%2?C(.065,.024,.02):C(.78,.75,.66));
+    for(int d:{-1,1}){
+        Trim.Loft({{22,.1,.1,-12.4,d*1.},{38,2.4,.86,-13.4,d*6.},{46,3.2,1.16,-12.6,d*8.},{49,1.8,1.27,-11.8,d*7.},{53,2.2,1.8,-8,d*7.},{55,.1,.1,-6,d*6.}});
+        Pants.Loft({{-90,5.6,8,-4,d*10.},{-85,5.5,7,-2,d*10.},{-52,6.3,7,0,d*10.},{-26,7.5,9,0,d*8.},{-6,8,10,0,d*8.}});
+    }Trim.Draw(Body,Suit[i]*1.65f);Pants.Draw(Body,C(.018,.019,.023));
+    G.Head=Node(A,Body,V(0,-1,55));Portrait(G.Head,i);
+    for(int d:{-1,1}){
+        bool active=RailSeat && d==-side;auto* Parent=active?Root:Body;
+        auto* U=Node(A,Parent,V::ZeroVector);auto* L=Node(A,Parent,V::ZeroVector);auto* Hand=Node(A,Parent,V::ZeroVector);
+        Surface Upper,Lower,Cuff,Fingers;
+        Upper.Loft({{-5,.2,.2},{-3,4.7,4.7},{1,6.5,6.5},{12,6.2,6.2},{25,5.1,5.1},{30,5.3,5.3},{34,.1,.1}});Upper.Draw(U,Suit[i]);
+        Lower.Loft({{-4,.1,.1},{0,5.2,5.2},{7,5.35,5.35},{24,4.1,4.1},{28,4,4},{28.1,0,0}});Lower.Draw(L,Suit[i]);
+        Cuff.Loft({{27,3.7,3.7},{29.4,3.6,3.6},{29.5,0,0}});Cuff.Draw(L,C(.68,.62,.52));
+        Fingers.Loft({{-2,2,3,-2},{-.9,4.1,5.7,-2},{1,4,5.6,-2},{2.3,1,3,-2}});
+        for(int f=0;f<4;f++){double x=(f-1.5)*1.87;Fingers.Loft({{-2.25,.48,2.3,-8,x},{-1,.91,4.8-abs(x)*.42,-8,x},{.4,.91,4.2-abs(x)*.42,-8,x},{1,.15,2,-7,x}});}
+        Fingers.Loft({{-1.6,.1,.1,-4,-d*4.},{0,1.45,3.95,-4,-d*4.},{1.5,.1,.1,-4,-d*4.}});Fingers.Draw(Hand,Skin[i]);
+        V shoulder(d*w,-2,47),elbow(d*(w+4),-5,18),palm(d*15,-29,17);
+        Bend(U,shoulder,elbow);Bend(L,elbow,palm);Hand->SetRelativeLocation(palm);
+        if(active){G.Upper=U;G.Lower=L;G.Hand=Hand;}
+    }return G;
+}
+Rig Rail(AActor* A,V Base,int i){return Dress(A,A->GetRootComponent(),Base,i,true);}
+USceneComponent* Spawn(AActor* A,V Feet,float Yaw,int Variant){
+    auto* Root=Node(A,A->GetRootComponent(),Feet);Root->SetRelativeRotation(FRotator(0,Yaw,0));Dress(A,Root,V(0,0,90),Variant%4,false);return Root;
 }
 }
