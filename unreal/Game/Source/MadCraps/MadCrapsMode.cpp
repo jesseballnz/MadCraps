@@ -710,9 +710,9 @@ void AMadCrapsHUD::DrawHUD()
                 else if(House::Seat()==0) Nav=TEXT("Esc  back to floor   /   K  leave poker   /   G  casino   /   M  sound   /   F1  hide");
                 else if(House::Seat()==1) Nav=TEXT("Esc  back to floor   /   O  leave roulette   /   G  casino   /   M  sound   /   F1  hide");
                 else Nav=TEXT("Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   K  poker   /   O  roulette   /   S  slots   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
-                const float NW=FMath::Min(W/K-20.f,1340.f);
-                DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-26*K,NW*K,20*K);
-                Label(Nav,W*.5,H-16*K,.82f,FLinearColor(.96,.89,.73,.9f));
+                const float NW=FMath::Min(W/K-20.f,1400.f);
+                DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-30*K,NW*K,26*K);
+                Label(Nav,W*.5,H-17*K,1.0f,FLinearColor(.96,.89,.73,.9f));
             }
         }
         if(House::Seated()||AtSlots>=0){
