@@ -3,7 +3,7 @@
 // BETMAN TV race information (DEV feed only). Information only: no video, audio, odds or signals.
 // One shared manager for every bar screen: 15 s poll, one request in flight, 8 s timeout.
 namespace RaceFeed {
-struct FRunner { int Number=0; FString Name, Jockey; int Barrier=0; };
+struct FRunner { int Number=0; FString Name, Jockey; int Barrier=0; bool Unconfirmed=false; /* scratch status missing */ };
 struct FBoard {
     bool bValid=false;
     FString Message;            // shown when !bValid, e.g. "Race information unavailable"

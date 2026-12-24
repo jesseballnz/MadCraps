@@ -47,7 +47,7 @@ static void Parse(const FString& Body){
     TSharedPtr<FJsonObject> Root;
     auto Reader=TJsonReaderFactory<>::Create(Body);
     FString Stamp; FDateTime T;
-    if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid()||!Root->TryGetStringField(TEXT("updatedAt"),Stamp)||!FDateTime::ParseIso8601(*Stamp,T)){
+    if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid()||!Root->TryGetStringField(TEXT("updatedAt"),Stamp)||!FDateTime::ParseIso8601(*Stamp,T)||!(Stamp.EndsWith(TEXT("Z"))||Stamp.Right(6).Contains(TEXT("+"))||(Stamp.Len()>6&&Stamp[Stamp.Len()-3]==TEXT(':')&&Stamp.Right(6).Contains(TEXT("-"))))){
         bHave=false; Races.Reset(); FailText=TEXT("Race information unavailable"); return;
     }
     const TArray<TSharedPtr<FJsonValue>>* List=nullptr;
@@ -66,8 +66,8 @@ static void Parse(const FString& Body){
         const TArray<TSharedPtr<FJsonValue>>* Run=nullptr;
         if(O->TryGetArrayField(TEXT("runners"),Run)) for(const auto& RV:*Run){
             const auto RO=RV->AsObject(); if(!RO.IsValid()) continue;
-            bool Scratched=false; RO->TryGetBoolField(TEXT("is_scratched"),Scratched); if(Scratched) continue;
-            FRunner X; double N=0; RO->TryGetStringField(TEXT("name"),X.Name); RO->TryGetStringField(TEXT("jockey"),X.Jockey);
+            bool Scratched=false; const bool Known=RO->TryGetBoolField(TEXT("is_scratched"),Scratched); if(Scratched) continue;
+            FRunner X; X.Unconfirmed=!Known; double N=0; RO->TryGetStringField(TEXT("name"),X.Name); RO->TryGetStringField(TEXT("jockey"),X.Jockey);
             if(RO->TryGetNumberField(TEXT("runner_number"),N)) X.Number=int(N);
             if(RO->TryGetNumberField(TEXT("barrier"),N)) X.Barrier=int(N);
             R.Runners.Add(X);   // odds / model_probabilities deliberately never read
@@ -75,6 +75,7 @@ static void Parse(const FString& Body){
         R.Runners.Sort([](const FRunner& A,const FRunner& B){return A.Number<B.Number;});
         Fresh.Add(MoveTemp(R));
     }
+    { TSet<FString> Seen,Dup; for(const FRace& R:Fresh){ if(Seen.Contains(R.Id)) Dup.Add(R.Id); Seen.Add(R.Id); } Fresh.RemoveAll([&](const FRace& R){return Dup.Contains(R.Id);}); }   // ambiguous duplicate ids rejected
     Races=MoveTemp(Fresh); Updated=T; bHave=true; FailText.Reset();
 }
 static void Fetch(){
