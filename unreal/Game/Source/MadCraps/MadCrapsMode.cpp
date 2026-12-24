@@ -393,24 +393,34 @@ void AMadCrapsHUD::Tick(float Dt)
         if(FilmClock>18.6f)FPlatformMisc::RequestExit(false);
     }
     FVector RayOrigin=FVector::ZeroVector,RayDir=FVector::ZeroVector;
-    const bool Hit=Press(EKeys::LeftMouseButton)&&PC->DeprojectMousePositionToWorld(RayOrigin,RayDir);
+    const bool RayValid=(Press(EKeys::LeftMouseButton)||Press(EKeys::RightMouseButton))&&PC->DeprojectMousePositionToWorld(RayOrigin,RayDir);
+    const bool Hit=RayValid&&Press(EKeys::LeftMouseButton);
+    if(House::Seat()==1 && (Press(EKeys::K)||Press(EKeys::O)||Press(EKeys::Escape))){
+        if(House::SpinLeft()>0)return;
+        House::ClearPick(S.PlayerBalance);ResultTime=0;
+    }
     if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
     if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
     if(House::Seated() && House::Seat()==1){
         if(Press(EKeys::Escape)){House::Act(House::Leave,Chip,S.PlayerBalance,Call);return;}
         if(House::SpinLeft()>0)return;
-        if(Press(EKeys::RightMouseButton)||Press(EKeys::BackSpace)){
-            House::ClearPick();Call=TEXT("Selection cleared   /   no charge");ResultTime=2;return;
+        if(Press(EKeys::BackSpace)){
+            House::ClearPick(S.PlayerBalance);Call=TEXT("Bets returned to rack");ResultTime=1;return;
         }
         if(Press(EKeys::One)||Press(EKeys::Two)||Press(EKeys::Three)||Press(EKeys::Four)||Press(EKeys::Five)){
             Chip=Press(EKeys::One)?5:Press(EKeys::Two)?10:Press(EKeys::Three)?25:Press(EKeys::Four)?100:500;
             House::Act(House::T0,Chip,S.PlayerBalance,Call);
         }
-        if(Hit && House::Pick(RayOrigin,RayDir,Chip)){Cue(TEXT("chip"),.48f);ResultTime=0;WheelHold=0;}
+        if(RayValid){
+            if(House::Pick(RayOrigin,RayDir,Chip,S.PlayerBalance,!Hit)){Cue(TEXT("chip"),.48f);ResultTime=0;WheelHold=0;}
+            else if(Hit&&S.PlayerBalance<Chip){Call=TEXT("Not enough on rack");ResultTime=1;}
+            return;
+        }
         if(SalonReview && Crossed(3.2f)){
             const FVector Eye=Mode->TableCamera->GetActorLocation();
-            const bool Picked=House::Pick(Eye,(FVector(560,-65,64)-Eye).GetSafeNormal(),Chip);
-            UE_LOG(LogTemp,Display,TEXT("Salon pick=%d %s"),Picked,*House::Glass());
+            for(FVector Target:{FVector(587.5,-82,64),FVector(587.5,-82,64),FVector(549,-118,64),FVector(604,-101,64),FVector(488.5,-43.5,64),FVector(560,-60,64)})
+                House::Pick(Eye,(Target-Eye).GetSafeNormal(),Chip,S.PlayerBalance);
+            UE_LOG(LogTemp,Display,TEXT("Multi %s rack %.2f"),*House::Glass(),S.PlayerBalance);
         }
         if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(SalonReview && Crossed(4.35f))){
             House::Act(House::Deal,Chip,S.PlayerBalance,Call);ResultTime=3.f;WheelHold=0;return;
@@ -606,12 +616,12 @@ void AMadCrapsHUD::DrawHUD()
                 Badge(W*.5,H-48*K,760,House::Glass()+FString::Printf(TEXT("    /    rack $%.2f"),S.PlayerBalance),Mint);return;
             }
             const int Lines=Slot && AtSlots%2==0?Slots::Lights::Lines:1;
-            const FString Title=Slot?FString::Printf(TEXT("%s   /   $%.2f spin"),Floor::Title(AtSlots),SlotLine*Lines/100.f):FString(TEXT("AMERICAN ROULETTE"));
+            const FString Title=Slot?FString::Printf(TEXT("%s   /   $%.2f spin"),Floor::Title(AtSlots),SlotLine*Lines/100.f):FString::Printf(TEXT("ROULETTE   /   $%.0f chip"),Chip);
             Badge(173*K,34*K,315,Slot?FString::Printf(TEXT("#%02d  %s"),AtSlots+1,*Title):Title,Gold);
             Badge(W-125*K,34*K,220,FString::Printf(TEXT("Rack  $%.2f"),S.PlayerBalance),Cream);
             const FString Detail=Slot?FString::Printf(TEXT("%d lines   /   $%.2f per line"),Lines,SlotLine/100.f):House::Glass();
             Badge(W*.5,34*K,370,ResultTime>0?Call:Detail,Mint);
-            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click felt   /   1-5: chip   /   Backspace: clear   /   Space: spin   /   Esc: pit");
+            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-5: chip   /   Backspace: clear   /   Space: spin");
             Badge(W*.5,H-30*K,790,Guide,Cream);return;
         }
         if(Elapsed<0 && Landing<=0){

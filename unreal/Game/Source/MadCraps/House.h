@@ -10,9 +10,9 @@ bool Seated();
 int Seat();
 void Toggle(int Which);
 bool Act(int Action, float Chip, float& Rack, FString& Call);
-bool Pick(FVector Origin, FVector Direction, float Chip);
+bool Pick(FVector Origin, FVector Direction, float Chip,float& Rack,bool Take=false);
 float SpinLeft();
-void ClearPick();
+void ClearPick(float& Rack);
 FVector Lens();
 FString Glass();
 }

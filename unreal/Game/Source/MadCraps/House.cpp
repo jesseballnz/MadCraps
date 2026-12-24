@@ -29,32 +29,36 @@ static constexpr float Duration=4.8f, PrintZ=64.2f;
 static float StartYaw=0, Travel=0;
 struct BetSpot { FVector Center; float W,H; int Type,Index; };
 static TArray<BetSpot> Spots;
-static TWeakObjectPtr<USceneComponent> Marker;
-static TWeakObjectPtr<UTextRenderComponent> MarkerValue;
-static TWeakObjectPtr<UStaticMeshComponent> TokenBody;
+static Wheel::Ticket Slip;
+static TWeakObjectPtr<USceneComponent> TableRoot;
+struct TokenView {
+    TWeakObjectPtr<USceneComponent> Base;
+    TWeakObjectPtr<UStaticMeshComponent> Body;
+    TWeakObjectPtr<UTextRenderComponent> Label;
+};
+static TArray<TokenView> Tokens;
 static int Group=0;
-static bool Selected=true;
-void ClearPick(){
-    if(Spin>0)return;
-    Selected=false;
-    if(Marker.IsValid())Marker->SetVisibility(false,true);
-}
 static int Choice(){ return BetKind==Wheel::Straight?Straight:BetKind>=Wheel::Dozen?Group:0; }
 static void Mark(){
-    if(!Marker.IsValid()) return;
-    Selected=true;Marker->SetVisibility(true,true);
-    if(TokenBody.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(TokenBody->GetMaterial(0)))
-        Mat->SetVectorParameterValue(TEXT("Color"),Stake>=500?FLinearColor(.33,.025,.68):Stake>=100?FLinearColor(.019,.009,.035):Stake>=25?FLinearColor(.012,.34,.114):Stake>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027));
-    for(const auto& B:Spots) if(B.Type==BetKind && B.Index==Choice()){
-        Marker->SetRelativeLocation(B.Center+FVector(0,-B.H*.29,.16));
-        if(MarkerValue.IsValid()) MarkerValue->SetText(FText::FromString(FString::Printf(TEXT("%.0f"),Stake)));
-        break;
+    for(int i=0;i<Tokens.Num();++i){
+        auto& V=Tokens[i];const auto& B=Spots[i];if(!V.Base.IsValid())continue;
+        int Sum=0,Count=0,Top=0;
+        for(const auto& C:Slip.Chips)if(C.Type==B.Type&&C.Pick==B.Index){Sum+=C.Value;Top=C.Value;++Count;}
+        V.Base->SetVisibility(Sum>0,true);if(!Sum)continue;
+        V.Base->SetRelativeScale3D(FVector(1,1,1+.32*FMath::Min(Count-1,4)));
+        if(V.Body.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(V.Body->GetMaterial(0)))
+            Mat->SetVectorParameterValue(TEXT("Color"),Top>=500?FLinearColor(.33,.025,.68):Top>=100?FLinearColor(.019,.009,.035):Top>=25?FLinearColor(.012,.34,.114):Top>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027));
+        if(V.Label.IsValid()){
+            V.Label->SetWorldSize(Sum>=1000?1.35:Sum>=100?1.8:2.1);
+            V.Label->SetText(FText::AsNumber(Sum));
+        }
     }
 }
+void ClearPick(float& Rack){Slip.Clear(Rack);Mark();}
 float SpinLeft(){ return Spin; }
-bool Pick(FVector Origin,FVector Direction,float Chip){
-    if(Where!=1 || Spin>0 || !Marker.IsValid()) return false;
-    const auto& World=Marker->GetAttachParent()->GetComponentTransform();
+bool Pick(FVector Origin,FVector Direction,float Chip,float& Rack,bool Take){
+    if(Where!=1 || Spin>0 || !TableRoot.IsValid()) return false;
+    const auto& World=TableRoot->GetComponentTransform();
     Origin=World.InverseTransformPosition(Origin);
     Direction=World.InverseTransformVector(Direction);
     if(Direction.Z>=-1.e-6) return false;
@@ -67,7 +71,9 @@ bool Pick(FVector Origin,FVector Direction,float Chip){
         if(B.Type==Wheel::Straight) Straight=B.Index;
         if(B.Type>=Wheel::Dozen) Group=B.Index;
         Stake=FMath::Clamp(Chip,5.f,500.f);
-        Mark(); return true;
+        const bool Changed=Take?Slip.Take(Wheel::Kind(B.Type),B.Index,Rack):Slip.Add(Wheel::Kind(B.Type),B.Index,int(Stake),Rack);
+        if(Changed)Mark();
+        return Changed;
     }
     return false;
 }
@@ -297,8 +303,7 @@ void Build(AActor* Root){
         Box(Root,{560+Side*89.,-34,70.78},{.5,280,.18},Brass);
         for(int j=-5;j<=5;j++) Box(Root,{X,-34.+j*24,64.3},{2,2,.22},Brass)->SetRelativeRotation(FRotator(0,45,0));
     }
-    auto* Token=NewObject<USceneComponent>(Root);
-    Token->SetupAttachment(Root->GetRootComponent()); Token->RegisterComponent(); Marker=Token;
+    TableRoot=Root->GetRootComponent();Tokens.Reset();Slip=Wheel::Ticket{};
     const FLinearColor Ivory(.98,.9,.67), Blue(.025,.14,.75);
     auto Check=[&](USceneComponent* Parent,FVector P,FLinearColor Tint){
         auto Part=[&](FVector Offset,FVector Size,FLinearColor Color,bool Round=true){
@@ -306,7 +311,7 @@ void Build(AActor* Root){
             if(Parent) M->AttachToComponent(Parent,FAttachmentTransformRules::KeepRelativeTransform);
             return M;
         };
-        auto* Body=Part({0,0,.46},{6.4,6.4,.92},Tint);if(Parent)TokenBody=Body;
+        auto* Body=Part({0,0,.46},{6.4,6.4,.92},Tint);if(Parent)Tokens.Last().Body=Body;
         for(int i=0;i<8;i++){
             const double A=i*PI/4;
             Part({2.79*FMath::Cos(A),2.79*FMath::Sin(A),.49},{.82,1.02,.94},Ivory,false)->SetRelativeRotation(FRotator(0,i*45,0));
@@ -314,8 +319,13 @@ void Build(AActor* Root){
         Part({0,0,.97},{4.55,4.55,.11},Brass);
         Part({0,0,1.08},{4,4,.12},Parent?BlackFelt:Ivory);
     };
-    Check(Token,FVector::ZeroVector,Blue);
-    MarkerValue=InkOn(Root,Token,{0,0,1.21},Up,TEXT(""),2.1f,Cream);
+    for(const auto& B:Spots){
+        auto* Token=NewObject<USceneComponent>(Root);
+        Token->SetupAttachment(Root->GetRootComponent());Token->SetRelativeLocation(B.Center+FVector(0,-B.H*.27,.16));Token->RegisterComponent();
+        auto& V=Tokens.AddDefaulted_GetRef();V.Base=Token;
+        Check(Token,FVector::ZeroVector,Blue);
+        V.Label=InkOn(Root,Token,{0,0,1.21},Up,TEXT(""),2.1f,Cream);
+    }
     Mark();
     for(int Side:{-1,1}){
         const double X=560+Side*69.;
@@ -442,10 +452,10 @@ FVector Lens(){
 FString Glass(){
     if(Where==1){
         const TCHAR* Names[]={TEXT("straight"),TEXT("red"),TEXT("black"),TEXT("odd"),TEXT("even"),TEXT("low"),TEXT("high"),TEXT("dozen"),TEXT("column")};
-        if(!Selected)return TEXT("Select a bet");
+
         FString Wager=BetKind==Wheel::Straight?(Straight==37?TEXT("00"):FString::FromInt(Straight)):FString(Names[BetKind]);
         if(BetKind>=Wheel::Dozen) Wager+=FString::Printf(TEXT(" %d"),Group+1);
-        return FString::Printf(TEXT("%s   $%.0f"),*Wager,Stake);
+        return FString::Printf(TEXT("$%d up   /   %d chips   /   %s"),Slip.Total,int(Slip.Chips.size()),*Wager);
     }
     const TCHAR* Names[]={TEXT("HOLD'EM"),TEXT("OMAHA"),TEXT("5-CARD DRAW")};
     FString Line=Names[Kind];
@@ -475,14 +485,13 @@ void Tick(float Dt, float& Rack, FString& Note){
     if(Spin<=0){
         StartYaw=WheelRest-Pocket*2.f*PI/Wheel::Pockets;
         const int Result=Wheel::Order[Pocket];
-        // Roulette.h divides before subtracting one, misclassifying 12, 24 and 36.
-        const int Profit=Wheel::Profit(Wheel::Kind(BetKind),Choice(),Result);
-        const float Back=(1+Profit)*Stake;
-        if(Back>0) Rack+=Back;
+        const float Risk=Slip.Total;
+        const float Back=Slip.Settle(Result,Rack);Mark();
+        UE_LOG(LogTemp,Display,TEXT("Wheel result=%d risk=%.0f paid=%.0f rack=%.2f"),Result,Risk,Back,Rack);
         for(int i=15;i>0;i--) WheelHist[i]=WheelHist[i-1];
         WheelHist[0]=Result; WheelN=FMath::Min(16,WheelN+1);
         RefreshSpins();
-        Note=FString::Printf(TEXT("%s   /   %+.0f"), Result==37?TEXT("00"):*FString::FromInt(Result), Back-Stake);
+        Note=FString::Printf(TEXT("%s   /   %+.0f"), Result==37?TEXT("00"):*FString::FromInt(Result), Back-Risk);
     }
 }
 bool Act(int Action, float Chip, float& Rack, FString& Note){
@@ -490,17 +499,19 @@ bool Act(int Action, float Chip, float& Rack, FString& Note){
     if(Action==Leave){ Where=-1; return true; }
     if(Where==1){
         if(Spin>0) return true;
-        if(Action==Deal&&!Selected){Note=TEXT("Select a bet first");return true;}
+
         if(Action==Left||Action==Right) BetKind=(BetKind+(Action==Right?1:8))%9;
         if(Action==Up||Action==Down){
             if(BetKind>=Wheel::Dozen) Group=(Group+(Action==Up?1:2))%3;
             else Straight=(Straight+(Action==Up?1:37))%38;
         }
         Stake=FMath::Clamp(Chip,5.f,500.f);
-        Mark();
+        if(Action==Raise){
+            if(Slip.Add(Wheel::Kind(BetKind),Choice(),int(Stake),Rack))Mark();
+            else Note=TEXT("Not enough on rack");
+        }
         if(Action==Deal){
-            if(Rack<Stake){ Note=TEXT("Rack short for that spin"); return true; }
-            Rack-=Stake;
+            if(!Slip.Start()){Note=TEXT("Place a chip first");return true;}
             Pocket=int(Next()%38ull);
             Travel=4.f*PI+FMath::FindDeltaAngleRadians(StartYaw,WheelRest-Pocket*2.f*PI/Wheel::Pockets);
             Spin=Duration;

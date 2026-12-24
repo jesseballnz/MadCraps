@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 // American double-zero wheel, in physical pocket order. 37 means 00.
 // Even-money bets lose on 0 and 00. A $1 red bet returns $36 across 38 pockets: 94.7368%.
 namespace Wheel {
@@ -32,6 +33,32 @@ inline int Profit(Kind Bet, int Pick, int Result){
     default: return -1;
     }
 }
+struct Ticket {
+    struct Chip { Kind Type; int Pick, Value; };
+    std::vector<Chip> Chips;
+    bool Locked=false;
+    int Total=0;
+    bool Add(Kind type,int pick,int value,float& rack){
+        if(Locked || value<=0 || rack<value)return false;
+        Chips.push_back({type,pick,value});Total+=value;rack-=value;return true;
+    }
+    bool Take(Kind type,int pick,float& rack){
+        if(Locked)return false;
+        for(int i=int(Chips.size())-1;i>=0;--i){
+            const auto c=Chips[i];if(c.Type!=type||c.Pick!=pick)continue;
+            rack+=c.Value;Total-=c.Value;Chips.erase(Chips.begin()+i);return true;
+        }
+        return false;
+    }
+    void Clear(float& rack){if(!Locked){rack+=Total;Total=0;Chips.clear();}}
+    bool Start(){if(Locked||Chips.empty())return false;Locked=true;return true;}
+    int Settle(int result,float& rack){
+        if(!Locked)return 0;
+        int paid=0;
+        for(const auto& c:Chips)paid+=c.Value*(1+Profit(c.Type,c.Pick,result));
+        rack+=paid;Locked=false;Total=0;Chips.clear();return paid;
+    }
+};
 inline uint64_t Mix(uint64_t& S){
     S+=0x9E3779B97F4A7C15ull;
     uint64_t Z=S;
