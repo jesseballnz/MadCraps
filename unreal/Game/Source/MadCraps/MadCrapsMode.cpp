@@ -13,6 +13,7 @@
 #include "Floor.h"
 #include "Slots.h"
 #include "House.h"
+#include "PokerGame.h"
 #include "Ticket.h"
 #include "Interiors.h"
 #include "Engine/Canvas.h"
@@ -178,6 +179,8 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool SalonReview=FParse::Param(FCommandLine::Get(),TEXT("SalonReview"));
     const auto Crossed=[&](float At){return FilmClock>=At && FilmClock-Step<At;};
     ResultTime=FMath::Max(0.f,ResultTime-Step);WheelHold=FMath::Max(0.f,WheelHold-Step);
+    const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
+    if(PokerReview && Crossed(.3f))House::Toggle(0);
     const bool FloorTest=FParse::Param(FCommandLine::Get(),TEXT("FloorReview"));
     if(FloorTest && Crossed(10.f)){
         const FVector Eye=Mode->TableCamera->GetActorLocation();
@@ -210,7 +213,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const bool WasSpinning=House::SpinLeft()>0;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
     if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;}
-    if(House::Seat()==1||AtSlots>=0){
+    if(House::Seated()||AtSlots>=0){
         if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals))SalonZoom=FMath::Min(12.f,SalonZoom+3);
         if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen))SalonZoom=FMath::Max(-12.f,SalonZoom-3);
         if(Press(EKeys::Home))SalonZoom=0;
@@ -300,7 +303,9 @@ void AMadCrapsHUD::Tick(float Dt)
                 }
                 Aim=(Target-Goal).Rotation();
             }else{
-                Goal=Seat+FVector(0,-96,62); Aim=(Seat+FVector(0,8,0)-Goal).Rotation(); Fov=48.f+22.f*Establish;
+                const double Intro=FMath::Clamp((-Seat.Y-20.)/235.,0.,1.);
+                Goal=FVector(-560+sin(FilmClock*.47)*2,-164-116*Intro,224-31*Intro);
+                Aim=(FVector(-560,-10,66+25*Intro)-Goal).Rotation(); Fov=62.f-SalonZoom+6*Intro;
             }
         }else if(AtSlots>=0){
             const FVector Seat=Floor::Lens(AtSlots);
@@ -401,6 +406,53 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
     if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
+    if(House::Seat()==0){
+        const auto& Game=House::TableHand();
+        const bool Idle=Game.Stage==0||Game.Stage==7;
+        int Move=-1;
+        if(Press(EKeys::Escape))Move=House::Leave;
+        else if(Press(EKeys::Left)&&Idle)Move=House::Left;
+        else if(Press(EKeys::Right)&&Idle)Move=House::Right;
+        else if(Press(EKeys::SpaceBar)||Press(EKeys::Enter))Move=House::Deal;
+        else if(Press(EKeys::C)&&!Idle)Move=House::Call;
+        else if(Press(EKeys::F)&&!Idle)Move=House::Fold;
+        else if(Press(EKeys::R)&&Game.RaiseBy>0&&!Idle)Move=House::Raise;
+        if(Idle && Press(EKeys::Up))PokerUnit=FMath::Min(100,PokerUnit+5);
+        if(Idle && Press(EKeys::Down))PokerUnit=FMath::Max(5,PokerUnit-5);
+        const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
+        if(Game.Stage==5)for(int i=0;i<5;i++)if(Press(Numbers[i]))Move=House::T0+i;
+        if(Hit){
+            int32 Width,Height;PC->GetViewportSize(Width,Height);float X,Y;
+            const float Scale=FMath::Min(Width/1440.f,Height/810.f);
+            if(PC->GetMousePosition(X,Y)&&FMath::Abs(Y-Height+43*Scale)<24*Scale){
+                for(int i=-1;i<=1;i++)if(FMath::Abs(X-Width*.5f-i*244*Scale)<116*Scale){
+                    if(!i)Move=House::Deal;
+                    else if(Idle)Move=i<0?House::Left:House::Right;
+                    else if(i<0)Move=House::Fold;
+                    else if(Game.RaiseBy>0&&Game.Stage!=5)Move=House::Raise;
+                }
+            }else if(Game.Stage==5 && RayDir.Z<-.001){
+                const FVector Local=RayOrigin+RayDir*((68-RayOrigin.Z)/RayDir.Z)-FVector(-560,-40,68);
+                for(int i=0;i<5;i++)if(FMath::Abs(Local.X-(i-2)*13)<6.5&&FMath::Abs(Local.Y)<11)Move=House::T0+i;
+            }
+        }
+        if(PokerReview){
+            for(int i=0;i<21;i++)if(Crossed(3.f+i*.85f)){
+                if(Game.Stage==7&&Game.Kind<2)Move=House::Right;
+                else if(Game.Stage==7)Move=-1;
+                else if(Game.Stage==5&&!Game.Discard[1])Move=House::T1;
+                else Move=House::Deal;
+            }
+            for(int i=0;i<21;i++)if(Crossed(3.69f+i*.85f))FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Hand%d.png"),i),true,false);
+            if(FilmClock>21.3f)FPlatformMisc::RequestExit(false);
+        }
+        if(Move>=0){
+            const float Prior=S.PlayerBalance;
+            House::Act(Move,PokerUnit,S.PlayerBalance,Call);
+            if(Prior!=S.PlayerBalance)Cue(Prior>S.PlayerBalance?TEXT("chip"):TEXT("pay"),.44f);
+        }
+        return;
+    }
     if(House::Seated() && House::Seat()==1){
         if(Press(EKeys::Escape)){House::Act(House::Leave,Chip,S.PlayerBalance,Call);return;}
         if(House::SpinLeft()>0)return;
@@ -612,8 +664,26 @@ void AMadCrapsHUD::DrawHUD()
         if(House::Seated()||AtSlots>=0){
             const bool Slot=AtSlots>=0;
             if(!Slot && House::Seat()==0){
-                Badge(W*.5,38*K,520,TEXT("POKER ROOM   /   same rack"),Gold);
-                Badge(W*.5,H-48*K,760,House::Glass()+FString::Printf(TEXT("    /    rack $%.2f"),S.PlayerBalance),Mint);return;
+                const auto& Game=House::TableHand();
+                const TCHAR* Variants[]={TEXT("HOLD'EM"),TEXT("OMAHA"),TEXT("FIVE-CARD DRAW")};
+                const TCHAR* Stages[]={TEXT("READY"),TEXT("OPENING"),TEXT("FLOP"),TEXT("TURN"),TEXT("RIVER"),TEXT("DRAW"),TEXT("FINAL BET"),TEXT("RESULT")};
+                const bool Idle=Game.Stage==0||Game.Stage==7,Drawing=Game.Stage==5;
+                Badge(170*K,34*K,308,FString::Printf(TEXT("%s   /   %s"),Variants[Game.Kind],Stages[Game.Stage]),Gold);
+                Badge(W-190*K,34*K,350,FString::Printf(TEXT("Pot $%d    /    Rack $%.2f"),Game.Pot,S.PlayerBalance),Mint);
+                FString Info=House::Glass();
+                if(Game.Stage==0)Info=TEXT("Up / down: stakes     •     Esc: pit");
+                if(Drawing)Info=TEXT("Click cards or press 1-5 to discard, then draw");
+                Badge(W*.5,34*K,660,Info,Cream);
+                FString Main=Idle?FString::Printf(TEXT("DEAL   $%d"),PokerUnit):Drawing?FString(TEXT("DRAW")):Game.Due?FString::Printf(TEXT("CALL   $%d"),Game.Due):FString(TEXT("CHECK"));
+                const FString Captions[]={Idle?FString(TEXT("<  PREVIOUS GAME")):FString(TEXT("F   FOLD")),TEXT("SPACE   ")+Main,Idle?FString(TEXT("NEXT GAME  >")):Drawing||!Game.RaiseBy?FString():FString::Printf(TEXT("R   RAISE   $%d"),Game.Due+Game.RaiseBy)};
+                for(int i=0;i<3;i++)if(!Captions[i].IsEmpty()){
+                    const float X=W*.5f+(i-1)*244*K,Y=H-43*K;
+                    const bool Hot=FMath::Abs(X-MX)<116*K&&FMath::Abs(Y-MY)<24*K;
+                    DrawRect(Hot?Cream:Gold,X-116*K,Y-24*K,232*K,48*K);
+                    DrawRect(Hot?FLinearColor(.06,.23,.17):i==1?FLinearColor(.01,.13,.09):Night,X-114*K,Y-22*K,228*K,44*K);
+                    Label(Captions[i],X,Y,1.32f,Cream);
+                }
+                return;
             }
             const int Lines=Slot && AtSlots%2==0?Slots::Lights::Lines:1;
             const FString Title=Slot?FString::Printf(TEXT("%s   /   $%.2f spin"),Floor::Title(AtSlots),SlotLine*Lines/100.f):FString::Printf(TEXT("ROULETTE   /   $%.0f chip"),Chip);

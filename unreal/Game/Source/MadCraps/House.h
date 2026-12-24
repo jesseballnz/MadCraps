@@ -1,7 +1,9 @@
 #pragma once
 #include "CoreMinimal.h"
 class AActor;
+namespace Poker {struct Game;}
 namespace House {
+const Poker::Game& TableHand();
 enum Action { Leave, Left, Right, Up, Down, Deal, Fold, Call, Raise, T0, T1, T2, T3, T4 };
 void Build(AActor* Root);
 void Tick(float Dt, float& Rack, FString& Call);

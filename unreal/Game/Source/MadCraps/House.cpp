@@ -1,6 +1,7 @@
 #include "People.h"
 #include "House.h"
 #include "Cards.h"
+#include "PokerGame.h"
 #include "Roulette.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -11,13 +12,12 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
 namespace House {
-static int Where=-1, Kind=0, Phase=0, Pocket=0, Straight=17, BetKind=Wheel::Red;
-static float Stake=10, Pot=0, Mine=0, Spin=0, OppStack[3]={820,640,910};
-static bool Live[3]={true,true,true}, Hold[5]={};
-static Cards::Card Hole[4][4], Board[5], Draw[4][5];
-static int Drawn[4]={}, Streets=0;
+static int Where=-1,Pocket=0,Straight=17,BetKind=Wheel::Red;
+static float Stake=10,Spin=0;
+static Poker::Game HandGame;
+const Poker::Game& TableHand(){return HandGame;}
 static uint64_t Rng=0xC0FFEEULL;
-static TWeakObjectPtr<UTextRenderComponent> FeltCards[4][5], BoardText[5], Status, WheelRead[16], CrapsRead[12];
+static TWeakObjectPtr<UTextRenderComponent> WheelRead[16], CrapsRead[12];
 static TWeakObjectPtr<UStaticMeshComponent> BallMesh, SpinCell[8];
 static TWeakObjectPtr<UTextRenderComponent> SpinRead[8];
 static float RoomLife=0;
@@ -136,51 +136,7 @@ static void PaintHistory(TWeakObjectPtr<UTextRenderComponent> Slots[], const int
     }
     if(Slots[0].IsValid()) Slots[0]->SetText(FText::FromString(Line.IsEmpty()?FString(TEXT("—")):Line));
 }
-static void ShowCards(){
-    const int Count=Kind==2?5:Kind==1?4:2;
-    for(int Seat=0;Seat<4;Seat++) for(int i=0;i<5;i++) if(FeltCards[Seat][i].IsValid()){
-        const bool On=i<(Kind==2?Drawn[Seat]:(Seat==0||Kind!=2)?Count:Count);
-        Cards::Card C=Kind==2?Draw[Seat][i]:Hole[Seat][i];
-        const bool Hidden=Phase==1 && Seat>0 && i<Count;
-        FeltCards[Seat][i]->SetText(FText::FromString(!On?TEXT(""):Hidden?TEXT("##"):Face(C)));
-        FeltCards[Seat][i]->SetTextRenderColor(Hidden||C.Suit==0||C.Suit==3?FColor(244,236,214):FColor(176,18,24));
-    }
-    for(int i=0;i<5;i++) if(BoardText[i].IsValid()){
-        const bool On=Kind<2 && i<Streets;
-        BoardText[i]->SetText(FText::FromString(On?Face(Board[i]):TEXT("")));
-        BoardText[i]->SetTextRenderColor(Board[i].Suit==1||Board[i].Suit==2?FColor(176,18,24):FColor(244,236,214));
-    }
-}
-static void DealFresh(){
-    Cards::Deck Deck; Deck.Reset();
-    auto DrawOne=[&](){ return Deck.Draw(Next); };
-    for(int s=0;s<4;s++) Drawn[s]=Kind==2?5:(Kind==1?4:2);
-    for(int i=0;i<4;i++) for(int s=0;s<4;s++) Hole[s][i]=DrawOne();
-    for(int i=0;i<5;i++){ Board[i]=DrawOne(); for(int s=0;s<4;s++) Draw[s][i]=DrawOne(); }
-    for(int i=0;i<5;i++) Hold[i]=false;
-    Streets=0;
-}
-static int ScoreOf(int Seat){
-    if(Kind==2) return Cards::Score5(Draw[Seat]);
-    if(Kind==1) return Cards::BestOmaha(Hole[Seat], Board);
-    return Cards::BestHoldem(Hole[Seat], Board);
-}
-static void Pay(float& Rack, FString& Note){
-    int Best=Live[0]||Live[1]||Live[2]?0:-1;
-    int Player=Phase==0?0:ScoreOf(0);
-    int Winners=1;
-    for(int i=0;i<3;i++) if(Live[i]){
-        const int S=ScoreOf(i+1);
-        if(Best<0 || S>Best){ Best=S; Winners=1; }
-        else if(S==Best) Winners++;
-    }
-    const bool PlayerBest=Player>=Best;
-    const bool Tie=Player==Best;
-    if(!PlayerBest){ Note=FString::Printf(TEXT("Lost   /   %s"), UTF8_TO_TCHAR(Cards::Category(Best))); }
-    else if(Tie && Winners>1){ Rack+=Mine; Note=TEXT("Split   /   your money back"); }
-    else { Rack+=Pot; Note=FString::Printf(TEXT("You win $%.0f   /   %s"), Pot, UTF8_TO_TCHAR(Cards::Category(Player))); }
-    Phase=0;
-}
+#include "PokerArt.inl"
 void Build(AActor* Root){
     if(!Root) return;
     const FLinearColor Wood(.16,.05,.02), Felt(.012,.11,.07), Brass(.78,.58,.24), Cloth(.09,.02,.03);
@@ -189,64 +145,8 @@ void Build(AActor* Root){
         L->SetRelativeLocation(P); L->SetLightColor(C); L->SetIntensity(1400); L->SetAttenuationRadius(420);
         L->SetCastShadows(false); L->RegisterComponent();
     };
-    Box(Root,PokerAt+FVector(0,0,18),{280,200,2},FLinearColor(.22,.04,.05));
-    for(int x=-3;x<=3;x++) for(int y=-2;y<=2;y++)
-        Box(Root,PokerAt+FVector(x*36.f,y*32.f,19.2f),{14,14,.35},(x+y)%2?FLinearColor(.55,.1,.08):FLinearColor(.72,.52,.18));
-    Box(Root,PokerAt+FVector(0,0,40),{210,128,8},Wood,true);
-    Box(Root,PokerAt+FVector(0,0,53),{190,108,18},Wood,true);
-    Box(Root,PokerAt+FVector(0,0,60),{201,119,5.8},Cloth,true);
-    for(const FVector Leg: {FVector(70,40,28),FVector(-70,40,28),FVector(70,-40,28),FVector(-70,-40,28)})
-        Box(Root,PokerAt+Leg,{8,8,36},FLinearColor(.1,.03,.02),true);
-    Box(Root,PokerAt+FVector(0,0,63.6),{198,116,1.4},Brass,true);
-    Box(Root,PokerAt+FVector(0,0,65.2),{176,98,1.5},Felt,true);
-    Box(Root,PokerAt+FVector(0,0,65.7),{132,70,1.15},FLinearColor(.018,.15,.08),true);
-    for(int i=0;i<40;i++){
-        const float A=i/40.f*2.f*PI;
-        Box(Root,PokerAt+FVector(FMath::Cos(A)*78,FMath::Sin(A)*44,64.6),{9,2.6,.55},Brass);
-        Box(Root,PokerAt+FVector(FMath::Cos(A)*68,FMath::Sin(A)*37,66.5),{5.2,1.05,.28},FLinearColor(.86,.74,.38));
-    }
-    Box(Root,PokerAt+FVector(0,6,66.55),{108,1.15,.28},FLinearColor(.86,.74,.38));
-    Ink(Root,PokerAt+FVector(0,4,67.4),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("BET"),4.2f,FColor(232,196,110));
-    for(int s=0;s<8;s++){
-        const float A=s/8.f*2.f*PI;
-        const FVector Seat=PokerAt+FVector(FMath::Cos(A)*116,FMath::Sin(A)*79,0);
-        Box(Root,Seat+FVector(0,0,48),{28,28,4},Brass,true);
-        Box(Root,Seat+FVector(0,0,54),{24,24,10},Cloth,true);
-        Box(Root,Seat+FVector(FMath::Cos(A)*12,FMath::Sin(A)*12,65),{24,6,23},Cloth)->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(A)-90,0));
-        Box(Root,Seat+FVector(0,0,36),{4,4,28},FLinearColor(.1,.03,.02),true);
-    }
-    const FLinearColor Denom[]={{.72,.04,.04},{.04,.16,.55},{.04,.42,.16},{.08,.06,.1},{.9,.86,.74}};
-    for(int c=0;c<5;c++){
-        const FVector Stack=PokerAt+FVector(-28.f+c*14.f,36,67);
-        for(int n=0;n<7;n++){
-            const FVector P=Stack+FVector(0,0,n*.85f);
-            Box(Root,P,{4.4,4.4,.7},Denom[c],true);
-            if(n==6){
-                Box(Root,P+FVector(0,0,.28),{2.1,2.1,.12},FLinearColor(.92,.78,.42),true);
-                for(int s=0;s<6;s++){
-                    const float A=s/6.f*2.f*PI;
-                    Box(Root,P+FVector(FMath::Cos(A)*1.9f,FMath::Sin(A)*1.9f,0),{.5,.85,.6},FLinearColor(.95,.9,.7));
-                }
-            }
-        }
-    }
-    Box(Root,PokerAt+FVector(48,-28,67.2),{7,5,.4},FLinearColor(.92,.9,.84));
-    Ink(Root,PokerAt+FVector(48,-28,67.6),FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator(),TEXT("D"),2.2f,FColor(20,16,12));
-    Box(Root,PokerAt+FVector(46,-18,71),{5.4,5.4,8.5},FLinearColor(.31,.125,.035),true);
-    Box(Root,PokerAt+FVector(46,-18,75.3),{5.55,5.55,.4},FLinearColor(.82,.72,.51),true);
-    for(int i=-1;i<=1;i++){
-        auto* Player=People::Spawn(Root,PokerAt+FVector(i*90.,i?49.:76.,-33),-i*57,i+1);
-        Player->SetRelativeScale3D(FVector(.94));
-    }
     const auto Up=FRotationMatrix::MakeFromXZ(FVector::UpVector,FVector::RightVector).Rotator();
-    for(int Seat=0;Seat<4;Seat++){
-        const FVector Base=PokerAt+FVector(Seat==0?0:(Seat-2)*42, Seat==0?-28:18, 68);
-        for(int i=0;i<5;i++) FeltCards[Seat][i]=Ink(Root,Base+FVector((i-2)*7.2,0,0),Up,TEXT(""),3.1f,FColor(244,236,214));
-    }
-    for(int i=0;i<5;i++) BoardText[i]=Ink(Root,PokerAt+FVector((i-2)*9,0,68.2),Up,TEXT(""),3.4f,FColor(244,236,214));
-    Status=Ink(Root,PokerAt+FVector(0,-46,84),FRotator(0,-90,0),TEXT("HOLD'EM"),4.2f,FColor(255,214,120));
-    Ink(Root,PokerAt+FVector(0,133,157),FRotator(0,-90,0),TEXT("POKER ROOM"),5.5f,FColor(255,214,120));
-    Box(Root,PokerAt+FVector(0,139,155),{150,8,29},{.02,.015,.02});
+    BuildPoker(Root);PaintPoker(HandGame);
     CrapsRead[0]=Ink(Root,FVector(0,132,78),FRotator(0,-90,0),TEXT("LAST ROLLS"),3.6f,FColor(255,214,120));
     Box(Root,FVector(0,138,70),{220,6,22},{.015,.012,.02});
     Lamp(PokerAt+FVector(0,0,150),FLinearColor(1,.82,.55));
@@ -331,6 +231,7 @@ void Build(AActor* Root){
         const double X=560+Side*69.;
         Box(Root,{X,52,64.4},{17,62,1},Wood);
         Box(Root,{X,52,65},{15,60,.3},BlackFelt);
+        const FLinearColor Denom[]={{.72,.04,.04},{.04,.16,.55},{.04,.42,.16},{.08,.06,.1},{.9,.86,.74}};
         for(int i=0;i<6;i++){
             const FVector P(X,29.5+9*i,65.15);
             const int Count=3+(i*5+Side)%7;
@@ -457,14 +358,7 @@ FString Glass(){
         if(BetKind>=Wheel::Dozen) Wager+=FString::Printf(TEXT(" %d"),Group+1);
         return FString::Printf(TEXT("$%d up   /   %d chips   /   %s"),Slip.Total,int(Slip.Chips.size()),*Wager);
     }
-    const TCHAR* Names[]={TEXT("HOLD'EM"),TEXT("OMAHA"),TEXT("5-CARD DRAW")};
-    FString Line=Names[Kind];
-    if(Phase==0) return Line+TEXT("   /   SPACE deal");
-    const int N=Kind==2?5:Kind==1?4:2;
-    Line+=TEXT("   ");
-    for(int i=0;i<N;i++) Line+=Face(Kind==2?Draw[0][i]:Hole[0][i])+(Hold[i]&&Kind==2?TEXT("*"):TEXT(" "));
-    if(Kind<2 && Streets) { Line+=TEXT("  |  "); for(int i=0;i<Streets;i++) Line+=Face(Board[i])+TEXT(" "); }
-    return Line;
+    return FString(UTF8_TO_TCHAR(HandGame.Message.c_str()));
 }
 void Tick(float Dt, float& Rack, FString& Note){
     RoomLife+=Dt;
@@ -519,37 +413,11 @@ bool Act(int Action, float Chip, float& Rack, FString& Note){
         }
         return true;
     }
-    const TCHAR* Names[]={TEXT("HOLD'EM"),TEXT("OMAHA"),TEXT("5-CARD DRAW")};
-    if(Phase==0 && (Action==Left||Action==Right)){ Kind=(Kind+(Action==Right?1:2))%3; if(Status.IsValid()) Status->SetText(FText::FromString(Names[Kind])); }
-    if(Phase==0 && Action==Deal){
-        const float Ante=FMath::Clamp(Chip,5.f,100.f);
-        if(Rack<Ante){ Note=TEXT("Rack short for the ante"); return true; }
-        Rack-=Ante; Mine=Ante; Pot=Ante;
-        for(int i=0;i<3;i++) if(OppStack[i]>=Ante){ OppStack[i]-=Ante; Pot+=Ante; Live[i]=true; } else Live[i]=false;
-        DealFresh(); Mine=Ante; Phase=1; ShowCards();
-        Note=FString::Printf(TEXT("%s dealt   /   F fold  C call  R raise"), Names[Kind]);
-        return true;
-    }
-    if(Phase==1 && Kind==2 && Action>=T0 && Action<=T4){ Hold[Action-T0]=!Hold[Action-T0]; ShowCards(); Note=TEXT("1-5 mark discards   /   SPACE draw"); return true; }
-    if(Phase!=1) return true;
-    if(Action==Fold){ Phase=0; ShowCards(); Note=TEXT("You fold"); return true; }
-    if(Action==Call || Action==Raise || (Kind==2 && Action==Deal)){
-        if(Action==Raise){
-            if(Rack<Chip){ Note=TEXT("Rack short for the raise"); return true; }
-            Rack-=Chip; Mine+=Chip; Pot+=Chip;
-            for(int i=0;i<3;i++) if(Live[i]){
-                if(OppStack[i]>=Chip && (Next()%100) < (i==1?42ull:74ull)){ OppStack[i]-=Chip; Pot+=Chip; }
-                else Live[i]=false;
-            }
-        }
-        if(Kind==2){
-            Cards::Deck Deck; Deck.Reset();
-            for(int s=0;s<4;s++) for(int i=0;i<5;i++) if(s==0?Hold[i]:(Next()%5==0)) Draw[s][i]=Deck.Draw(Next);
-        } else Streets=5;
-        ShowCards();
-        Pay(Rack,Note);
-        return true;
-    }
+    const int Input=Action==Deal?0:Action==Fold?1:Action==Call?2:Action==Raise?3:
+        Action>=T0&&Action<=T4?4+Action-T0:Action==Left?9:Action==Right?10:-1;
+    if(Input<0)return true;
+    HandGame.Act(Input,Rack,int(Chip));PaintPoker(HandGame);Note=Glass();
+    UE_LOG(LogTemp,Display,TEXT("Poker kind=%d stage=%d board=%d pot=%d rack=%.2f %s"),HandGame.Kind,HandGame.Stage,HandGame.Visible,HandGame.Pot,Rack,*Note);
     return true;
 }
 }
