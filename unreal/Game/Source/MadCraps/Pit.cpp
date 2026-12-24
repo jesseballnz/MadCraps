@@ -10,6 +10,11 @@
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "VegasDie.h"
+#include "Floor.h"
+#include "People.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 namespace Pit
 {
 using Z=ECrapsBetZone;
@@ -38,18 +43,8 @@ static void Die(ADiceActor* D)
     if(!D) return;
     D->SetActorEnableCollision(false);
     D->SetActorScale3D(FVector(2./3.));
-    Part(D,FVector::ZeroVector,FVector(9),FLinearColor(.68,.006,.024));
-    const FVector Normals[]={FVector(0,0,1),FVector(0,-1,0),FVector(-1,0,0),FVector(1,0,0),FVector(0,1,0),FVector(0,0,-1)};
-    const int Masks[]={16,257,273,325,341,365};
-    for(int Face=0;Face<6;Face++){
-        const FVector N=Normals[Face];
-        const FVector U=N.X==0?FVector::ForwardVector:FVector::RightVector;
-        const FVector V=FVector::CrossProduct(N,U);
-        for(int i=0;i<9;i++) if(Masks[Face]&(1<<i)){
-            auto* Pip=Part(D,N*4.51+U*((i%3-1)*2.55)+V*((i/3-1)*2.55),FVector(1.47,1.47,.08),FLinearColor::White,true);
-            Pip->SetRelativeRotation(FRotationMatrix::MakeFromZ(N).Rotator());
-        }
-    }
+    if(D->DiceMesh) D->DiceMesh->SetVisibility(false);
+    Vegas::Attach(D);
 }
 static UTextRenderComponent* Stamp(ACrapsTableActor* T,FVector Location,const TCHAR* Text,float Height,FColor Color)
 {
@@ -67,14 +62,20 @@ FLinearColor SeatColor(int Seat)
     static const FLinearColor Colors[]={{.04,.74,.97},{.98,.49,.06},{.67,.24,.91},{.14,.82,.43}};
     return Colors[FMath::Clamp(Seat,0,3)];
 }
-void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>>& Guests,int Point)
+#include "RailGuests.inl"
+void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>>& Guests,int Point,Crowd& Cast)
 {
     if(!T) return;
     TArray<USceneComponent*> Old; T->GetComponents(Old);
     for(auto* C:Old) if(C->ComponentHasTag(TEXT("SeatBet"))) C->DestroyComponent();
+    Cast.Clock=Cast.First?-1.25f:-1.48f; Cast.First=false;
+    Patron* Moving=nullptr;
+    bool Sound=false;
+    float Start=0;
     auto Disk=[&](FVector Where,double Width,double Height,FLinearColor Tint){
         auto* M=Part(T,Where,FVector(Width,Width,Height),Tint,true);
         M->ComponentTags.Add(TEXT("SeatBet"));
+        if(Moving){ Moving->Moves.Add(Motion{M,Where,Start,Sound}); Sound=false; M->SetVisibility(false); }
     };
     const int Values[]={4,5,6,8,9,10};
     FVector Puck(151,51,1.1);
@@ -84,8 +85,10 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
     Face->ComponentTags.Add(TEXT("SeatBet"));
     for(int Seat=0;Seat<Guests.Num();Seat++){
         if(!Guests[Seat]) continue;
+        auto& Guest=Cast.People[Seat]; Guest.Moves.Reset(); Guest.Count=0;
         TSet<Z> Seen;
         for(const auto& Slot:Layout()){
+            Moving=nullptr;
             if(Seen.Contains(Slot.Zone)) continue;
             if(Slot.Zone==Z::PassLine||Slot.Zone==Z::DontPass) { if(Slot.W<Slot.H) continue; }
             if(FMath::Abs(Slot.X)>40 && ((Seat<2)!=(Slot.X>0))) continue;
@@ -104,6 +107,9 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
                 }
             }
             if(Risk<=0) continue;
+            if(Risk>Guest.Prior.FindRef(Slot.Zone)){
+                Moving=&Guest; Sound=true; Start=.34f*Seat+.68f*Guest.Count++;
+            }
             const double X=Slot.X+FMath::Clamp((Seat%2==0?1.:-1.)*Slot.W*.31,-Slot.W*.5+2.4,Slot.W*.5-2.4);
             const double Y=Slot.Y+Slot.H*.5-2.6;
             const int Count=FMath::Clamp(FMath::CeilToInt(Risk/10.f),1,4);
@@ -124,6 +130,20 @@ void Build(ACrapsTableActor* T)
         Fill->SetLightColor(FLinearColor(.79,.89,1)); Fill->SetAttenuationRadius(310);
         Fill->SetCastShadows(false); Fill->RegisterComponent();
     }
+    auto* Sun=NewObject<UDirectionalLightComponent>(T);
+    Sun->SetupAttachment(T->GetRootComponent());
+    Sun->SetRelativeRotation(FRotator(-42,28,0));
+    Sun->SetIntensity(8.f);
+    Sun->SetLightColor(FLinearColor(1.f,.86f,.68f));
+    Sun->SetCastShadows(true);
+    Sun->RegisterComponent();
+    auto* Sky=NewObject<USkyLightComponent>(T);
+    Sky->SetupAttachment(T->GetRootComponent());
+    Sky->SetIntensity(1.4f);
+    Sky->SetLowerHemisphereColor(FLinearColor(.42f,.3f,.18f));
+    Sky->bLowerHemisphereIsBlack=false;
+    Sky->SetRealTimeCapture(false);
+    Sky->RegisterComponent();
     Part(T,{0,0,-14},{345,185,25},Wood)->SetMaterial(0,Oak);
     Part(T,{0,0,-1},{326,166,1.9},Felt);
     auto* Cloth=Part(T,{0,0,0},{320,160,1},Felt);
@@ -155,6 +175,7 @@ void Build(ACrapsTableActor* T)
         for(int k=-3;k<=3;k++) Part(T,Center+FVector(0,k*2.2,0),{4.85,4.85,.21},Gold,true)->SetRelativeRotation(FRotator(0,0,90));
     }
     Die(T->DiceA); Die(T->DiceB); Throw(T,Toss::Pair{},1,1,1);
+    Floor::Build(T);
 }
 void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
 {

@@ -1,6 +1,7 @@
 #include "MadCrapsMode.h"
 #include "CrapsTableActor.h"
 #include "CrapsTableManager.h"
+#include "DiceActor.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Pit.h"
@@ -9,6 +10,8 @@
 #include "Misc/Parse.h"
 #include "Components/PointLightComponent.h"
 #include "Felt.h"
+#include "Floor.h"
+#include "House.h"
 #include "Ticket.h"
 #include "Interiors.h"
 #include "Engine/Canvas.h"
@@ -38,6 +41,8 @@ void AMadCrapsMode::StartPlay()
     for(int i=0;i<4;i++) Guests.Add(World->SpawnActor<ACrapsTableManager>());
     Super::StartPlay();
     Pit::Build(Table);
+    House::Build(Table);
+    Cast.Build(Table);
     BetGuests();
     Pit::Room(Table,0);
     auto* View = World->SpawnActor<ACameraActor>(FVector(112,-247,99), FRotator(-8,108,0));
@@ -66,13 +71,17 @@ static const TCHAR* const Dealers[]={TEXT("Ruby"),TEXT("Miles"),TEXT("Kit")};
 static const TCHAR* const Seats[]={TEXT("YOU"),TEXT("Cal / Three-point"),TEXT("Jo / Inside"),TEXT("Ray / Dark side"),TEXT("Liv / Iron cross")};
 void AMadCrapsMode::BetGuests()
 {
-    for(int i=0;i<Guests.Num();++i) if(Guests[i]) Minds[i].Decide(*Guests[i],i,Shooter==i+1);
-    if(Session) Pit::GuestStacks(Session->TableActor,Guests,Session->CurrentPoint);
+    for(int i=0;i<Guests.Num();++i) if(Guests[i]){
+        auto& Prior=Cast.People[i].Prior; Prior.Reset();
+        for(const auto& Bet:Guests[i]->ActiveBets) Prior.FindOrAdd(Bet.Zone)+=Bet.Amount;
+        Minds[i].Decide(*Guests[i],i,Shooter==i+1);
+    }
+    if(Session) Pit::GuestStacks(Session->TableActor,Guests,Session->CurrentPoint,Cast);
 }
 void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
 {
     if(Muted) return;
-    const FString Root=Dealer ? FPaths::ProjectSavedDir()/TEXT("Dealer")/Dealers[DealerIndex] : FPaths::ProjectContentDir()/TEXT("PitAudio");
+    const FString Root=Name.StartsWith(TEXT("guest")) ? FPaths::ProjectSavedDir()/TEXT("Guests") : Dealer ? FPaths::ProjectSavedDir()/TEXT("Dealer")/Dealers[DealerIndex] : FPaths::ProjectContentDir()/TEXT("PitAudio");
     TArray<uint8> Data;
     if(!FFileHelper::LoadFileToArray(Data,*(Root/(Name+TEXT(".pcm")))) || Data.IsEmpty()) return;
     auto* Wave=NewObject<USoundWaveProcedural>(this);
@@ -87,6 +96,12 @@ void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
         Audio=UGameplayStatics::SpawnSoundAtLocation(this,Wave,Source,FRotator::ZeroRotator,Level);
     }else Audio=UGameplayStatics::SpawnSound2D(this,Wave,Level);
     if(!Audio) return;
+    if(Preview){
+        FTimerHandle Probe;
+        GetWorldTimerManager().SetTimer(Probe,FTimerDelegate::CreateWeakLambda(Wave,[Wave,Name,Bytes=Data.Num()](){
+            UE_LOG(LogTemp,Display,TEXT("PitMix %s consumed=%d/%d"),*Name,Bytes-Wave->GetAvailableAudioByteCount(),Bytes);
+        }),.21f,false);
+    }
     if(Dealer){ if(Speaking.IsValid()) Speaking->Stop(); Speaking=Audio; }
     Voices.RemoveAll([](const auto& Ref){return !Ref.IsValid();});
     Voices.Add(Audio);
@@ -155,12 +170,36 @@ void AMadCrapsHUD::Tick(float Dt)
         PC->bShowMouseCursor=true;
         HasInput=true;
     }
-    if(FilmClock==0) Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview"));
+    static bool DieShot=false, HouseShot=false, PeopleShot=false;
+    if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); }
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
+    const int Clicks=Mode->Cast.Update(Step);
+    if(Clicks) Cue(TEXT("chip"),.48f);
+    {
+        const auto Pulse=Floor::Tick(Step,AtSlots);
+        if(Pulse.PlayerDone){
+            S.PlayerBalance+=Pulse.WinCents/100.f;
+            Call=Pulse.WinCents?FString::Printf(TEXT("Slots paid $%.2f"),Pulse.WinCents/100.f):FString(TEXT("Slots   /   no line"));
+            if(Pulse.WinCents) Cue(TEXT("pay"),.5f);
+        }
+    }
+    if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
+    if(Elapsed<0 && !Landing && (Chatter-=Step)<=0){
+        if(!Speaking.IsValid() || !Speaking->IsPlaying()){
+            for(int n=0;n<4;n++){
+                const int Seat=(Talker+n)%4;
+                if(Mode->Cast.People[Seat].Count){
+                    Cue(FString::Printf(TEXT("guest%d_%d"),Seat,History.IsEmpty()?0:1),.47f);
+                    Talker=(Seat+1)%4;break;
+                }
+            }
+            Chatter=10000;
+        }
+    }
     if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; }
     if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Hover=-1; }
-    if(Wide && Elapsed<0){
+    if(Wide && Elapsed<0 && !House::Seated()){
         Rail=FMath::Clamp(Rail+Step*92.f*(float(PC->IsInputKeyDown(EKeys::Left))-float(PC->IsInputKeyDown(EKeys::Right))),-140.f,140.f);
         Tilt=FMath::Clamp(Tilt+Step*23.f*(float(PC->IsInputKeyDown(EKeys::Up))-float(PC->IsInputKeyDown(EKeys::Down))),-12.f,21.f);
         if(Press(EKeys::MouseScrollUp)) Zoom=FMath::Min(20.f,Zoom+4.f);
@@ -177,7 +216,39 @@ void AMadCrapsHUD::Tick(float Dt)
         float Fov=float(Felt::Lens(VY>0?double(VX)/VY:16./9.));
         FVector Goal(0,-57,286); FRotator Aim(-78.73,90,0);
         const bool Flight=Wide && (Elapsed>=0 || Landing>0);
-        if(Wide){
+        if(DieShot && S.TableActor){
+            CleanView=true;
+            if(S.TableActor->DiceA){ S.TableActor->DiceA->SetActorLocation(FVector(-7.f,-24,16)); S.TableActor->DiceA->SnapToFaces(6,0); }
+            if(S.TableActor->DiceB){ S.TableActor->DiceB->SetActorLocation(FVector(7.f,-24,16)); S.TableActor->DiceB->SnapToFaces(5,0); }
+            Goal=FVector(11,-58,38); Aim=(FVector(0,-24,16)-Goal).Rotation(); Fov=34.f;
+        }else if(PeopleShot){
+            Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f;
+        }else if(HouseShot){
+            CleanView=true;
+            const bool Wheel=FilmClock>2.2f;
+            if(!Wheel){
+                const FVector Seat(-560,-10,66);
+                Goal=Seat+FVector(0,-240,170); Aim=(Seat-Goal).Rotation(); Fov=36.f;
+            }else if(FilmClock<3.7f){
+                Goal=FVector(560,-228,162);
+                Aim=(FVector(560,-62,58)-Goal).Rotation(); Fov=58.f;
+            }else{
+                Goal=FVector(456,-6,104);
+                Aim=(FVector(560,52,70)-Goal).Rotation(); Fov=36.f;
+            }
+        }else if(House::Seated()){
+            const FVector Seat=House::Lens();
+            if(House::Seat()==1){
+                Goal=Seat+FVector(0,-78,72); Aim=(Seat+FVector(0,86,4)-Goal).Rotation(); Fov=56.f;
+            }else{
+                Goal=Seat+FVector(0,-96,62); Aim=(Seat+FVector(0,8,0)-Goal).Rotation(); Fov=48.f;
+            }
+        }else if(AtSlots>=0){
+            const FVector Seat=Floor::Lens(AtSlots);
+            Goal=Seat+FVector(0,-28,42);
+            Aim=(Seat+FVector(0,20,8)-Goal).Rotation();
+            Fov=48.f;
+        }else if(Wide){
             const float t=FMath::Clamp(FilmClock/4.5f,0.f,1.f);
             const float Intro=1-t*t*(3-2*t);
             const float X=Rail+Intro*112.f+4.f*FMath::Sin(FilmClock*.32f);
@@ -200,25 +271,69 @@ void AMadCrapsHUD::Tick(float Dt)
             FQuat::Slerp(Cam->GetActorQuat(),Aim.Quaternion(),Alpha));
         auto* Optics=Cam->GetCameraComponent();
         Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Fov,Alpha));
+        if(DieShot||HouseShot||PeopleShot){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
     }
     // Only the isolated review process takes these frames and exits.
     if(Preview){
         const float Times[]={1.3f,6.f,6.6f,7.99f,10.6f,12.3f,13.9f,16.f};
         if(CaptureStep<8 && FilmClock>=Times[CaptureStep]){
             const int Shot=CaptureStep++;
-            if(Shot==2){S.PlaceBet(ECrapsBetZone::PassLine,10); Pit::Stack(S,PreferredSpots); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; A=3; B=5;}
-            else if(Shot==5){Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; A=4; B=2;}
+            if(Shot==2){S.PlaceBet(ECrapsBetZone::PassLine,10); Pit::Stack(S,PreferredSpots); Mode->Cast.Update(0,true); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; A=3; B=5;}
+            else if(Shot==5){Mode->Cast.Update(0,true); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; A=4; B=2;}
             else if(Shot==7) FPlatformMisc::RequestExit(false);
             else FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("PitReview%d.png"),Shot),true,false);
         }
-        if(CaptureStep==4 && FilmClock>9) Wide=false;
+        if(CaptureStep==4 && FilmClock>9.91f) Wide=false;
+        if(FilmClock>=1.52f && FilmClock-Step<1.52f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Reach.png"),true,false);
+        if(FilmClock>=9.78f && FilmClock-Step<9.78f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("NewBets.png"),true,false);
         if(CaptureStep==5 && FilmClock>11) Wide=true;
+    }
+    if(DieShot && FilmClock>=1.1f && FilmClock-Step<1.1f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("DieFace.png"),true,false);
+    if(DieShot && FilmClock>=2.2f) FPlatformMisc::RequestExit(false);
+    if(HouseShot && FilmClock>=1.3f && FilmClock-Step<1.3f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("PokerRoom.png"),true,false);
+    if(HouseShot && FilmClock>=3.4f && FilmClock-Step<3.4f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("WheelRoom.png"),true,false);
+    if(HouseShot && FilmClock>=4.8f && FilmClock-Step<4.8f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("WheelClose.png"),true,false);
+    if(HouseShot && FilmClock>=5.6f) FPlatformMisc::RequestExit(false);
+    if(PeopleShot && FilmClock>=8.f && FilmClock-Step<8.f) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("People.png"),true,false);
+    if(PeopleShot && FilmClock>=9.f) FPlatformMisc::RequestExit(false);
+    if(Elapsed<0 && Press(EKeys::K)){ House::Toggle(0); AtSlots=-1; Hover=-1; }
+    if(Elapsed<0 && Press(EKeys::O)){ House::Toggle(1); AtSlots=-1; Hover=-1; }
+    if(House::Seated()){
+        if(Press(EKeys::Escape)) House::Act(House::Leave,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Left)) House::Act(House::Left,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Right)) House::Act(House::Right,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Up)) House::Act(House::Up,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Down)) House::Act(House::Down,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)) House::Act(House::Deal,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::F)) House::Act(House::Fold,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::C) && House::Seat()==0) House::Act(House::Call,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::R)) House::Act(House::Raise,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::One)) House::Act(House::T0,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Two)) House::Act(House::T1,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Three)) House::Act(House::T2,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Four)) House::Act(House::T3,Chip,S.PlayerBalance,Call);
+        else if(Press(EKeys::Five)) House::Act(House::T4,Chip,S.PlayerBalance,Call);
+        return;
+    }
+    if(Elapsed<0 && Press(EKeys::S)){ AtSlots=AtSlots<0?0:-1; Hover=-1; }
+    if(AtSlots>=0){
+        if(Press(EKeys::Left)) AtSlots=(AtSlots+Floor::Count()-1)%Floor::Count();
+        if(Press(EKeys::Right)) AtSlots=(AtSlots+1)%Floor::Count();
+        if(Press(EKeys::Escape)) AtSlots=-1;
+        if(Press(EKeys::Up)) SlotLine=FMath::Min(500,SlotLine+100);
+        if(Press(EKeys::Down)) SlotLine=FMath::Max(100,SlotLine-100);
+        if(AtSlots>=0 && (Press(EKeys::SpaceBar)||Press(EKeys::Enter))){
+            FString Note;
+            if(Floor::Spin(AtSlots,S.PlayerBalance,SlotLine,Note)) Call=Note;
+            else if(!Note.IsEmpty()) Call=Note;
+        }
+        return;
     }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
     RoomTimer-=Dt;
     if(!Muted && RoomTimer<=0){
-        Cue(FString::Printf(TEXT("room%d"),FMath::RandRange(0,2)),.48f);
+        Cue(FString::Printf(TEXT("room%d"),FMath::RandRange(0,2)),.95f);
         if(!Greeted){ Greeted=true; Cue(TEXT("open"),.64f,true); }
         RoomTimer=9.95f;
     }
@@ -245,10 +360,11 @@ void AMadCrapsHUD::Tick(float Dt)
             if(G && (G->PlayerBalance>=5 || G->CurrentPoint)) break;
             Mode->Shooter=Players::Next(Mode->Shooter,true);
         }
-        Mode->BetGuests(); NextThrow=9.f;
+        Mode->BetGuests(); Chatter=1.32f; NextThrow=9.f;
         Pit::Stack(S,PreferredSpots);
         LastNet=S.PlayerBalance+S.GetTotalWagered()-Before;
         History.Insert(A+B,0); if(History.Num()>10) History.Pop();
+        House::NoteRoll(A,B);
         FString Voice=FString::Printf(TEXT("number%d"),A+B);
         using O=ECrapsOutcome;
         switch(Result.Outcome){
@@ -284,7 +400,7 @@ void AMadCrapsHUD::Tick(float Dt)
         bool Line=false; for(const auto& Bx:S.ActiveBets) if(Bx.Zone==ECrapsBetZone::PassLine || Bx.Zone==ECrapsBetZone::DontPass) Line=true;
         if(!Line){Call=TEXT("Shooter: bet Pass or Don't Pass first");return;}
     }
-    if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
+    if((!Mode->Shooter && Ready) || (Mode->Shooter && !Paused && (NextThrow<=0 || Ready))) { A=FMath::RandRange(1,6); B=FMath::RandRange(1,6); Mode->Cast.Update(0,true); Pit::PlanThrow(S.TableActor,Paths); Elapsed=0; Cue(FString::Printf(TEXT("roll%d"),FMath::RandRange(0,2)),.69f); return; }
     const bool Left=Press(EKeys::LeftMouseButton),Take=Press(EKeys::RightMouseButton);
     using Z=ECrapsBetZone;
     Z Key=Press(EKeys::P)?Z::PassLine:Press(EKeys::D)?Z::DontPass:Press(EKeys::F)?Z::Field:Z::None;
@@ -345,16 +461,28 @@ void AMadCrapsHUD::DrawHUD()
     }
     {
         if(CleanView) return;
+        auto Badge=[&](float X,float Y,float Width,const FString& Text,FLinearColor Color){
+            DrawRect(FLinearColor(.004,.008,.012,.80),X-Width*K*.5,Y-17*K,Width*K,34*K);
+            Label(Text,X,Y,1.14f,Color);
+        };
+        if(House::Seated()){
+            Badge(W*.5,38*K,520,House::Seat()?TEXT("ROULETTE   /   same rack"):TEXT("POKER ROOM   /   same rack"),Gold);
+            Badge(W*.5,H-48*K,760,House::Glass()+FString::Printf(TEXT("    /    rack $%.2f"),S.PlayerBalance),Mint);
+            return;
+        }
+        if(AtSlots>=0){
+            Badge(W*.5,38*K,420,FString::Printf(TEXT("%s   /   $%.2f a line"),Floor::Title(AtSlots),SlotLine/100.f),Gold);
+            Badge(W*.5,H-48*K,620,FString::Printf(TEXT("Rack $%.2f   /   SPACE spin   /   arrows machines   /   S pit"),S.PlayerBalance),Mint);
+            const FString Glass=Floor::Glass(AtSlots).Replace(TEXT("\n"),TEXT("   "));
+            Badge(W*.5,H*.5,520,Glass,Cream);
+            return;
+        }
         if(Elapsed<0 && Landing<=0){
             FVector O,D;
             if(MX>=0 && MY>=0 && PC->DeprojectScreenPositionToWorld(MX,MY,O,D)){
                 for(int i=0;i<Pit::Layout().Num();++i) if(Felt::Hits(O,D,Pit::Layout()[i])) Hover=i;
             }
         }
-        auto Badge=[&](float X,float Y,float Width,const FString& Text,FLinearColor Color){
-            DrawRect(FLinearColor(.004,.008,.012,.80),X-Width*K*.5,Y-17*K,Width*K,34*K);
-            Label(Text,X,Y,1.14f,Color);
-        };
         if(Elapsed<0){
             Badge(142*K,38*K,252,FString::Printf(TEXT("%s   /   %s"),Venues[Venue],Dealers[DealerIndex]),Gold);
             Badge(W-167*K,38*K,302,FString::Printf(TEXT("$%.2f     /     $%.0f in play"),S.PlayerBalance,S.GetTotalWagered()),Cream);

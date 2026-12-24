@@ -1,5 +1,5 @@
 {
  "FileVersion": 3,
  "Modules": [{"Name":"MadCraps","Type":"Runtime","LoadingPhase":"Default"}],
- "Plugins": [{"Name":"MadCrapsRules","Enabled":true}]
+ "Plugins": [{"Name":"MadCrapsRules","Enabled":true},{"Name":"ProceduralMeshComponent","Enabled":true},{"Name":"MetaHumanCharacter","Enabled":true}]
 }

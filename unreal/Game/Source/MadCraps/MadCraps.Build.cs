@@ -4,6 +4,6 @@ public class MadCraps : ModuleRules
     public MadCraps(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        PublicDependencyModuleNames.AddRange(new[] {"Core", "CoreUObject", "Engine", "InputCore", "MadCrapsRules"});
+        PublicDependencyModuleNames.AddRange(new[] {"Core", "CoreUObject", "Engine", "InputCore", "MadCrapsRules", "ProceduralMeshComponent"});
     }
 }

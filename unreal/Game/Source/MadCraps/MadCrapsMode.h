@@ -4,6 +4,7 @@
 #include "GameFramework/HUD.h"
 #include "CrapsTableTypes.h"
 #include "Players.h"
+#include "RailGuests.h"
 #include "ThrowPath.h"
 #include "MadCrapsMode.generated.h"
 
@@ -16,6 +17,7 @@ public:
     virtual void StartPlay() override;
     UPROPERTY() TObjectPtr<class ACrapsTableManager> Session;
     UPROPERTY() TArray<TObjectPtr<ACrapsTableManager>> Guests;
+    Pit::Crowd Cast;
     Players::Mind Minds[4];
     UPROPERTY() TObjectPtr<class ACameraActor> TableCamera;
     int32 Shooter=0;
@@ -38,12 +40,15 @@ public:
     int32 CaptureStep=0;
     bool Preview=false, HasInput=false;
 
+    float Chatter=3.2f;
+    int Talker=0;
     float NextThrow=9.f;
     bool Paused=false;
     TWeakObjectPtr<class UAudioComponent> Speaking;
     float Elapsed=-1.f, RoomTimer=0.f, Chip=10.f, LastNet=0.f;
     TMap<ECrapsBetZone,int32> PreferredSpots;
     int32 A=1, B=1, Hover=-1;
+    int32 AtSlots=-1, SlotLine=100;
     bool Muted=false, Greeted=false;
     FString Call=TEXT("Coming out  /  Click PASS LINE to start");
     TArray<int32> History;
