@@ -824,7 +824,7 @@ void AMadCrapsHUD::DrawHUD()
                 FString Main=Idle?FString::Printf(TEXT("DEAL   $%d"),PokerUnit):Drawing?FString(TEXT("DRAW")):Game.Due?FString::Printf(TEXT("CALL   $%d"),Game.Due):FString(TEXT("CHECK"));
                 const FString Captions[]={Idle?FString(TEXT("<  PREVIOUS GAME")):FString(TEXT("F   FOLD")),TEXT("SPACE   ")+Main,Idle?FString(TEXT("NEXT GAME  >")):Drawing||!Game.RaiseBy?FString():FString::Printf(TEXT("R   RAISE   $%d"),Game.Due+Game.RaiseBy)};
                 for(int i=0;i<3;i++)if(!Captions[i].IsEmpty()){
-                    const float X=W*.5f+(i-1)*244*K,Y=H-43*K;
+                    const float X=W*.5f+(i-1)*244*K,Y=H-78*K;
                     const bool Hot=FMath::Abs(X-MX)<116*K&&FMath::Abs(Y-MY)<24*K;
                     DrawRect(Hot?Cream:Gold,X-116*K,Y-24*K,232*K,48*K);
                     DrawRect(Hot?FLinearColor(.06,.23,.17):i==1?FLinearColor(.01,.13,.09):Night,X-114*K,Y-22*K,228*K,44*K);
