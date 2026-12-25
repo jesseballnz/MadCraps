@@ -1,5 +1,5 @@
 """Game sound effects via ElevenLabs sound-generation. Key from env (never printed). Writes Saved/Sfx/*.pcm (24k mono s16)."""
-import json, os, pathlib, subprocess, concurrent.futures
+import array, json, os, pathlib, subprocess, concurrent.futures
 key=os.environ.get("ELEVENLABS_API_KEY","")
 if not key: raise SystemExit("NO_KEY")
 root=pathlib.Path(__file__).resolve().parents[1]/"Saved"/"Sfx"; root.mkdir(parents=True,exist_ok=True)
@@ -32,6 +32,9 @@ S={
  "glass_clink":("Two whiskey glasses clinking with ice",1.2),
  "lighter":("A zippo lighter flicking open and lighting a cigar",1.5),
 }
+def mono(path):   # the API returns interleaved stereo; the game plays mono
+    a=array.array("h",path.read_bytes())
+    path.write_bytes(array.array("h",((a[i]+a[i+1])//2 for i in range(0,len(a)-1,2))).tobytes())
 def make(item):
     name,(text,secs)=item; dest=root/(name+".pcm")
     if dest.exists() and dest.stat().st_size>3000: return 0
@@ -40,6 +43,7 @@ def make(item):
     r=subprocess.run(["curl","-s","-m","90","-K","-","-X","POST","-d",body,"-o",str(dest),"-w","%{http_code}","https://api.elevenlabs.io/v1/sound-generation?output_format=pcm_24000"],input=cfg,capture_output=True,text=True)
     if r.stdout.strip()!="200":
         print("FAIL",name,r.stdout,(dest.read_text(errors='ignore')[:140] if dest.exists() else "")); dest.unlink(missing_ok=True); return 1
+    mono(dest)
     return 0
 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as p: bad=sum(p.map(make,S.items()))
 print("sfx",len(S),"failed",bad)

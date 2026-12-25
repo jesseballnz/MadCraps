@@ -362,7 +362,10 @@ void AMadCrapsHUD::Tick(float Dt)
         }
     }
     const bool WasSpinning=House::SpinLeft()>0;
+    const float SpinBefore=House::SpinLeft(), RackBefore=S.PlayerBalance;
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
+    // Ball rattle starts as the ball leaves the track, not after it has landed.
+    if(SpinBefore>House::DropAt && House::SpinLeft()<=House::DropAt && House::Seat()==1) Sfx(TEXT("roulette_ball"),.7f);
     SportsBar::Tick(Step);
     {FString C; while(SportsBar::TakeCue(C)){ if(C.StartsWith(TEXT("sfx:"))) Sfx(*C.Mid(4),.9f); else Cue(C,.9f,!C.StartsWith(TEXT("guest"))); }}
     RaceFeed::Tick(Step);
@@ -395,7 +398,7 @@ void AMadCrapsHUD::Tick(float Dt)
             }
         }
     }
-    if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;Sfx(TEXT("roulette_ball"),.7f);Sfx(TEXT("roulette_win"),.5f);Cue(FString::Printf(TEXT("rl_num%d"),House::LastSpin()),.8f,true);StaffChat=6.f+FMath::FRand()*5;}
+    if(WasSpinning && House::SpinLeft()<=0 && House::Seat()==1){WheelHold=1.15f;ResultTime=4.f;if(S.PlayerBalance>RackBefore)Sfx(TEXT("roulette_win"),.5f);Cue(FString::Printf(TEXT("rl_num%d"),House::LastSpin()),.8f,true);StaffChat=6.f+FMath::FRand()*5;}
     if(House::Seated()||AtSlots>=0){
         if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals))SalonZoom=FMath::Min(12.f,SalonZoom+3);
         if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen))SalonZoom=FMath::Max(-12.f,SalonZoom-3);
