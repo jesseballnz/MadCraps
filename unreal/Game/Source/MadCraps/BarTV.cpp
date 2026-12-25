@@ -19,8 +19,8 @@ UMediaTexture* Texture(int Channel){ return Tex[Idx(Channel)].Get(); }
 bool Playing(int Channel){ const int I=Idx(Channel); return Player[I].IsValid() && Player[I]->IsPlaying(); }
 void Stop(){ for(auto& P:Player) if(P.IsValid()) P->Close(); }
 void Hear(int Channel){
-    Heard=Channel==2?2:1;
-    for(int I=0;I<2;I++) if(Sound[I].IsValid()) Sound[I]->SetVolumeMultiplier(I==Idx(Heard)?0.9f:0.f);
+    Heard=Channel;          // 0 silences both, for the app screen
+    for(int I=0;I<2;I++) if(Sound[I].IsValid()) Sound[I]->SetVolumeMultiplier(I+1==Heard?0.9f:0.f);
 }
 static void Open(int I){
     if(!Player[I].IsValid()||!Root.IsValid()) return;

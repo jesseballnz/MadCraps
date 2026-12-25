@@ -1,6 +1,8 @@
 #include "SportsBar.h"
 #include "MatchDart.h"
 #include "BarTV.h"
+#include "AppScreen.h"
+#include "Engine/Texture2D.h"
 #include "RaceFeed.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,6 +13,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MediaTexture.h"
 #include "Engine/Texture2D.h"
+#include "Reef.h"
 namespace SportsBar {
 // Room is centimetres, floor top at Z=-90. Clear height 400 (13 ft). Plan 14.4 m x 9.6 m.
 // A camera at the entrance looking +Y sees +X on its left. The bar is on -X so it cannot cross the screens.
@@ -18,7 +21,7 @@ static const FVector Origin(0,-1500,0);
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
 static float Yaw=17, Pitch=6, Clock=0, BoardClock=9;
 static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],FullLabel;
-struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; TWeakObjectPtr<UMediaTexture> Bound; };
+struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; TWeakObjectPtr<UTexture> Bound; };
 static TArray<FScreen> Screens;
 static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr;
 static TArray<TWeakObjectPtr<USceneComponent>> SplitBits, FullBits;
@@ -105,6 +108,7 @@ static const FVector BoardC(-704,-260,83);
 static constexpr float BoardR=17.f, FaceR=22.55f, BullR=.635f, OuterR=1.59f;
 static constexpr float TrebleIn=9.74f, TrebleOut=10.74f, DoubleIn=16.f;
 static constexpr float AimScale=BoardR/40.f;
+static bool bTank=false;   // F: close-up of the reef
 static bool bDarts=false; static int Thrown=0, TurnStart=301; static float Flight=-1, Sway=0, PauseT=0;
 struct FLate{float T; FString Clip;}; static TArray<FLate> Late;
 static void Say(const TCHAR* Cat,float Delay){ Late.Add({Delay,FString::Printf(TEXT("guestdt_%s%d"),Cat,FMath::RandRange(0,3))}); }
@@ -294,32 +298,20 @@ void Build(AActor* Root){
     StartT=Ink({20,448,26},FRotator(0,-90,0),TEXT(""),9,FColor(160,255,170));
     for(int i=0;i<6;i++) Runners[i]=Ink({i<3?-150:150,448,12-(i%3)*12.f},FRotator(0,-90,0),TEXT(""),8,FColor(235,235,235));
     BarTV::Start(Owner,1); BarTV::Start(Owner,2); bStreamOpen=true;
-    // Feature tank on the back wall, long axis along X so the existing school stays inside the glass.
-    // Water column Z 90-220. Fish offset in Pit.cpp must match this centre.
+    AppScreen::Start(); BigMode=AppScreen::Available()?3:0; Channel();   // open on the BETMAN TV app where it is installed
+    // Feature tank on the back wall: walnut cabinet and hood around the living reef.
     {
         const float CX=-430, CY=448, CZ=155;
-        Box({CX,CY,CZ-78},{330,46,16},Paint,Walnut);                              // base under the full tank
-        Finish(Box({CX,CY,CZ-68},{322,42,4},Brass),0.2f,1.f,0.85f);
-        auto* Water=Box({CX,CY+16,CZ},{304,6,140},FLinearColor(.02,.16,.24));
-        if(auto* D=Water->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.16,.24)); D->SetScalarParameterValue(TEXT("Roughness"),0.35f); }
-        auto* EndL=Box({CX-156,CY,CZ},{8,40,140},FLinearColor(.02,.12,.18));
-        if(auto* D=EndL->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.12,.18)); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
-        auto* EndR=Box({CX+156,CY,CZ},{8,40,140},FLinearColor(.02,.12,.18));
-        if(auto* D=EndR->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.12,.18)); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
-        Box({CX,CY,CZ-64},{300,36,8},FLinearColor(.72,.62,.4));
-        Steel.Pad({CX-100,CY,CZ-55},{22,11,11});
-        Steel.Pad({CX+80,CY+2,CZ-54},{25,12,14});
-        const FLinearColor Cor[4]={FLinearColor(.85,.28,.22),FLinearColor(.9,.5,.18),FLinearColor(.55,.22,.62),FLinearColor(.2,.55,.42)};
-        for(int k=0;k<6;k++){
-            const float X=CX-110+k*42.f, H=16.f+(k%3)*7.f;
-            for(int j=-2;j<=2;j++){
-                const double L=H*(1.-.11*FMath::Abs(j));
-                auto* Branch=Box({X+4*j,CY-8+abs(j),CZ-60+L*.46},{3,3,L},Cor[k%4],nullptr,true,FRotator(-j*13.,0,0));
-                Branch->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-            }
+        Box({CX,CY,CZ-80},{328,46,18},Paint,Walnut);
+        Box({CX,CY,CZ+78},{328,46,16},Paint,Walnut);
+        for(int i:{-1,1}){
+            Box({CX+i*158.,CY,CZ},{12,46,142},Paint,Walnut);
+            Finish(Box({CX+i*151.,CY-22,CZ},{2,3,142},Brass),0.2f,1.f,0.85f);
         }
-        Box({CX,CY,CZ+66},{308,40,3},FLinearColor(.08,.16,.24),Emissive);
-        Light({CX,CY-30,CZ+10},FLinearColor(.45,.7,.95),330,240);
+        Finish(Box({CX,CY-22,CZ-70},{304,3,2},Brass),0.2f,1.f,0.85f);
+        Finish(Box({CX,CY-22,CZ+70},{304,3,2},Brass),0.2f,1.f,0.85f);
+        Reef::Build(Root,Origin+FVector(CX,CY,CZ));
+        Light({CX,CY-34,CZ+40},FLinearColor(.4,.7,1),260,230);
     }
     // Bar: 107 cm to the top, 62 cm deep, stools at 76 cm. It sits on the side wall, out of the screen sightline.
     Box({-630,160,-39},{62,500,102},Paint,Walnut);
@@ -470,29 +462,36 @@ void Throw(){ Release(false); }
 FVector Eye(){
     if(bDarts&&ReplayT>=0) return HitW+FVector(33,-42,10);
     if(bDarts) return Origin+BoardC+FVector(245,0,-10);
+    if(bTank) return Origin+FVector(-430,120,152);
     return Origin+FVector(20,-210,68);
 }
 FVector Aim(){
     if(bDarts&&ReplayT>=0) return HitW+FVector(7,0,3);
     if(bDarts) return Origin+BoardC+FVector(8,0,0);
+    if(bTank) return Origin+FVector(-430,448,153);
     return Eye()+FRotator(Pitch,Yaw+90,0).Vector()*520.f;
 }
 void Look(float dY,float dP){ Yaw=FMath::Clamp(Yaw+dY,-110.f,110.f); Pitch=FMath::Clamp(Pitch+dP,-18.f,22.f); }
 void LookAt(float Y,float P){ Yaw=Y; Pitch=P; }
+bool Tank(){return bTank&&!bDarts;}
+void TankView(){ if(!bDarts) bTank=!bTank; }
 void Channel(){
-    BigMode=(BigMode+1)%3; const bool Split=BigMode==0;
+    // 0 BETMAN TV app, 1 split TS1/TS2, 2 TS1, 3 TS2
+    BigMode=(BigMode+1)%4; if(!BigMode&&!AppScreen::Available()) BigMode=1;
+    const bool Split=BigMode==1;
     if(FullScr.IsValid()) FullScr->SetVisibility(!Split);
     for(auto& W:SplitScr) if(W.IsValid()) W->SetVisibility(Split);
     for(auto& W:SplitBits) if(W.IsValid()) W->SetVisibility(Split);
     for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(!Split);
-    if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1;
-    if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
-    BarTV::Hear(BigMode==2?2:1);
+    if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==0?0:BigMode==3?2:1;
+    if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==0?TEXT("BETMAN TV"):BigMode==3?TEXT("TS2"):TEXT("TS1")));
+    BarTV::Hear(BigMode==0?0:BigMode==3?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
+    if(Inside()) Reef::Tick(Dt); else bTank=false;
     for(int i=Late.Num()-1;i>=0;i--){ Late[i].T-=Dt; if(Late[i].T<=0){ Cues.Add(Late[i].Clip); Late.RemoveAt(i); } }
     if(bDarts){
         if(Marker.IsValid()&&ReplayT<0){
@@ -541,8 +540,8 @@ void Tick(float Dt){
             }
         }
     }
-    BarTV::Tick(Dt);
-    for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
+    BarTV::Tick(Dt); AppScreen::Tick(Dt); AppScreen::Sound(bInside&&BigMode==0);
+    for(auto& S:Screens) if(S.M.IsValid()) if(UTexture* Tex=S.Ch?static_cast<UTexture*>(BarTV::Texture(S.Ch)):static_cast<UTexture*>(AppScreen::Texture()); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
     if(BoardClock>=1.f){
         BoardClock=0;
         const auto& B=RaceFeed::Board();

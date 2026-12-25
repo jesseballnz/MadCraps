@@ -48,7 +48,7 @@ static void Mark(){
         V.Base->SetVisibility(Sum>0,true);if(!Sum)continue;
         V.Base->SetRelativeScale3D(FVector(1,1,1+.32*FMath::Min(Count-1,4)));
         if(V.Body.IsValid())if(auto* Mat=Cast<UMaterialInstanceDynamic>(V.Body->GetMaterial(0)))
-            Mat->SetVectorParameterValue(TEXT("Color"),Top>=500?FLinearColor(.33,.025,.68):Top>=100?FLinearColor(.019,.009,.035):Top>=25?FLinearColor(.012,.34,.114):Top>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027));
+            Mat->SetVectorParameterValue(TEXT("Color"),Top>=500?FLinearColor(.33,.025,.68):Top>=100?FLinearColor(.019,.009,.035):Top>=25?FLinearColor(.012,.34,.114):Top>=10?FLinearColor(.015,.143,.63):Top>=5?FLinearColor(.76,.013,.027):FLinearColor(.86,.85,.80));
         if(V.Label.IsValid()){
             V.Label->SetWorldSize(Sum>=1000?1.35:Sum>=100?1.8:2.1);
             V.Label->SetText(FText::AsNumber(Sum));
@@ -71,7 +71,7 @@ bool Pick(FVector Origin,FVector Direction,float Chip,float& Rack,bool Take){
         BetKind=B.Type;
         if(B.Type==Wheel::Straight) Straight=B.Index;
         if(B.Type>=Wheel::Dozen) Group=B.Index;
-        Stake=FMath::Clamp(Chip,5.f,500.f);
+        Stake=FMath::Clamp(Chip,1.f,500.f);
         const bool Changed=Take?Slip.Take(Wheel::Kind(B.Type),B.Index,Rack):Slip.Add(Wheel::Kind(B.Type),B.Index,int(Stake),Rack);
         if(Changed)Mark();
         return Changed;
@@ -506,7 +506,7 @@ bool Act(int Action, float Chip, float& Rack, FString& Note){
             if(BetKind>=Wheel::Dozen) Group=(Group+(Action==Up?1:2))%3;
             else Straight=(Straight+(Action==Up?1:37))%38;
         }
-        Stake=FMath::Clamp(Chip,5.f,500.f);
+        Stake=FMath::Clamp(Chip,1.f,500.f);
         if(Action==Raise){
             if(Slip.Add(Wheel::Kind(BetKind),Choice(),int(Stake),Rack))Mark();
             else Note=TEXT("Not enough on rack");

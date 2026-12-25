@@ -165,10 +165,4 @@ static void Populate(AActor* Owner){
     if(Owner) Fill(Owner,0,FVector::ZeroVector);
     Tick(0);
 }
-// Second school for the sports-bar tank; made once, kept across venue rebuilds.
-static void PopulateBar(AActor* Owner,const FVector& Off){
-    if(!Owner||School[12].Body.IsValid()) return;
-    Fill(Owner,12,Off);
-    Tick(0);
-}
 }

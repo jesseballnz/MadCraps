@@ -321,6 +321,13 @@ void AMadCrapsHUD::Tick(float Dt)
         if(FilmClock>16.f) FPlatformMisc::RequestExit(false);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
+    if(FParse::Param(FCommandLine::Get(),TEXT("TankReview"))){
+        if(Crossed(.3f)){SportsBar::Toggle(); SportsBar::TankView();}
+        int Shot=0; for(float T:{8.f,10.f,13.f}){ if(Crossed(T)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Tank%d.png"),Shot),true,false); ++Shot; }
+        if(Crossed(15.f)) SportsBar::TankView();
+        if(Crossed(18.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Tank3.png"),true,false);
+        if(FilmClock>20.f) FPlatformMisc::RequestExit(false);
+    }
     const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
     if(PokerReview && Crossed(.3f))House::Toggle(0);
     const bool FloorTest=FParse::Param(FCommandLine::Get(),TEXT("FloorReview"));
@@ -511,7 +518,7 @@ void AMadCrapsHUD::Tick(float Dt)
             Goal=FVector(Shot==0?212.:Shot==2?460.:410.,Centers[Shot]-1500,Shot==0?89.:132.);
             Aim=(FVector(685,Centers[Shot]-1500,132)-Goal).Rotation(); Fov=Shot==0?74.f:Shot==2?65.f:56.f;
         }else if(SportsBar::Inside()){
-            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?26.f:78.f;
+            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?26.f:SportsBar::Tank()?58.f:78.f;
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
@@ -665,6 +672,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::B)||(Press(EKeys::Escape)&&!SportsBar::Darts())) SportsBar::Leave();
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();
+        else if(Press(EKeys::F)) SportsBar::TankView();
         else if(SportsBar::Darts() && (Press(EKeys::One)||Press(EKeys::Two))) SportsBar::StartDarts(Press(EKeys::Two));
         else if((Press(EKeys::SpaceBar)||Press(EKeys::LeftMouseButton))&&SportsBar::Darts()) SportsBar::Throw();
         else{
@@ -743,8 +751,8 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::BackSpace)){
             House::ClearPick(S.PlayerBalance);Call=TEXT("Bets returned to rack");ResultTime=1;return;
         }
-        if(Press(EKeys::One)||Press(EKeys::Two)||Press(EKeys::Three)||Press(EKeys::Four)||Press(EKeys::Five)){
-            Chip=Press(EKeys::One)?5:Press(EKeys::Two)?10:Press(EKeys::Three)?25:Press(EKeys::Four)?100:500;
+        if(Press(EKeys::One)||Press(EKeys::Two)||Press(EKeys::Three)||Press(EKeys::Four)||Press(EKeys::Five)||Press(EKeys::Six)){
+            Chip=Press(EKeys::One)?1:Press(EKeys::Two)?5:Press(EKeys::Three)?10:Press(EKeys::Four)?25:Press(EKeys::Five)?100:500;
             House::Act(House::T0,Chip,S.PlayerBalance,Call);
         }
         if(RayValid){
@@ -865,12 +873,13 @@ void AMadCrapsHUD::Tick(float Dt)
         Cue(Voice,.74f,true);
         return;
     }
-    if(Press(EKeys::One)) Chip=5;
-    if(Press(EKeys::Two)) Chip=10;
-    if(Press(EKeys::Three)) Chip=25;
-    if(Press(EKeys::Four)) Chip=100;
-    if(Press(EKeys::Five)) Chip=500;
-    if(Press(EKeys::R) && S.PlayerBalance<5 && S.ActiveBets.IsEmpty()){
+    if(Press(EKeys::One)) Chip=1;
+    if(Press(EKeys::Two)) Chip=5;
+    if(Press(EKeys::Three)) Chip=10;
+    if(Press(EKeys::Four)) Chip=25;
+    if(Press(EKeys::Five)) Chip=100;
+    if(Press(EKeys::Six)) Chip=500;
+    if(Press(EKeys::R) && S.PlayerBalance<1 && S.ActiveBets.IsEmpty()){
         S.SetBalance(1000); LastNet=0; Call=TEXT("Fresh rack   /   Table stays live");
     }
     if(Press(EKeys::BackSpace)){
@@ -1027,7 +1036,7 @@ void AMadCrapsHUD::DrawHUD()
             Badge(W-125*K,34*K,220,FString::Printf(TEXT("Rack  $%.2f"),S.PlayerBalance),Cream);
             const FString Detail=Slot?FString::Printf(TEXT("%d lines   /   $%.2f per line"),Lines,SlotLine/100.f):House::Glass();
             Badge(W*.5,34*K,370,ResultTime>0?Call:Detail,Mint);
-            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-5: chip   /   Backspace: clear   /   Space: spin");
+            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-6: chip   /   Backspace: clear   /   Space: spin");
             Badge(W*.5,H-52*K,790,Guide,Cream);return;
         }
         if(Elapsed<0 && Landing<=0){
@@ -1053,7 +1062,7 @@ void AMadCrapsHUD::DrawHUD()
                 if(ResultTime>0)Hint=Call;
                 if(S.GetTotalWagered()>0)Badge(W*.5,34*K,455,TEXT("Right-click: take one   /   Backspace: take all eligible"),Cream);
                 Badge(W*.5,H-58*K,500,Hint,Mint);
-                Badge(150*K,H-58*K,264,FString::Printf(TEXT("$%.0f chip   /   1-5  chips   /   V  view"),Chip),Cream);
+                Badge(150*K,H-58*K,264,FString::Printf(TEXT("$%.0f chip   /   1-6  chips   /   V  view"),Chip),Cream);
                 Badge(W-142*K,H-58*K,250,S.CurrentPoint?FString::Printf(TEXT("Point %d   /   SPACE  roll"),S.CurrentPoint):FString(TEXT("P  pass   /   SPACE  roll")),Gold);
             }
         }

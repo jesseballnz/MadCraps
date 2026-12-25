@@ -59,7 +59,7 @@ public:
     /** Minimum allowable bet amount per zone. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Manager|Config",
               meta = (ClampMin = "1.0"))
-    float MinBet = 5.f;
+    float MinBet = 1.f;
 
     /** Maximum allowable bet amount per zone. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Manager|Config",
