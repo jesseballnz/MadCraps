@@ -27,6 +27,7 @@ static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr;
 static TArray<TWeakObjectPtr<USceneComponent>> SplitBits, FullBits;
 static TWeakObjectPtr<UStaticMeshComponent> FullScr;
 static int FullIdx=-1, BigMode=0;
+static bool bRemote=false, bQuiet=false;
 static AActor* Owner=nullptr;
 
 static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterialInterface* Mat=nullptr,bool Round=false,FRotator Rot=FRotator::ZeroRotator){
@@ -431,8 +432,21 @@ void Build(AActor* Root){
     BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
-void Toggle(){ if(Marker.IsValid()) Marker->SetVisibility(false); bDarts=false; bInside=!bInside; if(bInside){ Yaw=17; Pitch=6; } }
-void Leave(){ if(Marker.IsValid()) Marker->SetVisibility(false); bInside=false; bDarts=false; }
+bool Remote(){ return bRemote&&bInside&&!bDarts; }
+void RemoteToggle(){
+    bRemote=!Remote(); if(!bRemote) return;
+    bDarts=false; bTank=false; if(Marker.IsValid()) Marker->SetVisibility(false);
+    if(!AppScreen::Available()){ bRemote=false; return; }
+    while(BigMode!=0) Channel();
+}
+bool HitScreen(const FVector& From,const FVector& Dir){
+    if(Dir.Y<=.01) return false;
+    const FVector P=From+Dir*((Origin.Y+458.-From.Y)/Dir.Y)-Origin;
+    return FMath::Abs(P.X-20.)<104. && FMath::Abs(P.Z-178.)<58.5;
+}
+void Quiet(bool Muted){ bQuiet=Muted; }
+void Toggle(){ if(Marker.IsValid()) Marker->SetVisibility(false); bDarts=false; bRemote=false; bInside=!bInside; if(bInside){ Yaw=17; Pitch=6; } }
+void Leave(){ if(Marker.IsValid()) Marker->SetVisibility(false); bInside=false; bDarts=false; bRemote=false; }
 bool Darts(){ return bDarts; }
 void DartsToggle(){ bDarts=!bDarts; if(bDarts && Msg.IsEmpty()) StartDarts(false); if(Marker.IsValid()) Marker->SetVisibility(bDarts); Refresh(); }
 static FVector Hit;
@@ -460,12 +474,14 @@ static void Release(bool Computer){
 }
 void Throw(){ Release(false); }
 FVector Eye(){
+    if(Remote()) return Origin+FVector(20,148,178);
     if(bDarts&&ReplayT>=0) return HitW+FVector(33,-42,10);
     if(bDarts) return Origin+BoardC+FVector(245,0,-10);
     if(bTank) return Origin+FVector(-430,120,152);
     return Origin+FVector(20,-210,68);
 }
 FVector Aim(){
+    if(Remote()) return Origin+FVector(20,458,178);
     if(bDarts&&ReplayT>=0) return HitW+FVector(7,0,3);
     if(bDarts) return Origin+BoardC+FVector(8,0,0);
     if(bTank) return Origin+FVector(-430,448,153);
@@ -487,7 +503,7 @@ void Channel(){
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==0?TEXT("BETMAN TV"):BigMode==3?TEXT("TS2"):TEXT("TS1")));
     BarTV::Hear(BigMode==0?0:BigMode==3?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   Q  pool   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(Remote()) return TEXT("BETMAN TV REMOTE:  Arrows  move   /   Enter  OK   /   Backspace  back   /   H  home   /   Tab  menu   /   Space  play-pause   /   , .  rewind-forward   /   PgUp PgDn  channel   /   - =  volume   /   0-9   /   Esc  put down"); if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   Q  pool   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   R  TV remote   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
@@ -540,7 +556,7 @@ void Tick(float Dt){
             }
         }
     }
-    BarTV::Tick(Dt); AppScreen::Tick(Dt); AppScreen::Sound(bInside&&BigMode==0);
+    BarTV::Tick(Dt); AppScreen::Tick(Dt); AppScreen::Sound(bInside&&BigMode==0&&!bQuiet);
     for(auto& S:Screens) if(S.M.IsValid()) if(UTexture* Tex=S.Ch?static_cast<UTexture*>(BarTV::Texture(S.Ch)):static_cast<UTexture*>(AppScreen::Texture()); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
     if(BoardClock>=1.f){
         BoardClock=0;

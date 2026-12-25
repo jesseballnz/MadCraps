@@ -31,6 +31,13 @@ void Start(){
 UTexture2D* Texture(){ return Tex.Get(); }
 void Sound(bool On){ if(On!=Audible){ Audible=On; Run(On?TEXT("sound on"):TEXT("sound off")); } }
 
+void Key(int Code){
+    const FString Adb=FString(FPlatformProcess::UserHomeDir())/TEXT("Library/Android/sdk/platform-tools/adb");
+    FProcHandle H=FPlatformProcess::CreateProc(*Adb,*FString::Printf(TEXT("-s emulator-5554 shell cmd input keyevent %d"),Code),true,true,true,nullptr,0,nullptr,nullptr);
+    FPlatformProcess::CloseProc(H);
+    UE_LOG(LogTemp,Display,TEXT("AppScreen key %d"),Code);
+}
+
 static void Close(){ if(Map) munmap((void*)Map,Size); Map=nullptr; Size=0; }
 static void Open(){
     const int Fd=shm_open("videmulator5554",O_RDONLY,0); if(Fd<0) return;

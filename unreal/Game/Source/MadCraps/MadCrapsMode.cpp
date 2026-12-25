@@ -15,6 +15,7 @@
 #include "House.h"
 #include "BarTV.h"
 #include "SportsBar.h"
+#include "AppScreen.h"
 #include "WalkFloor.h"
 #include "Pool.h"
 #include "Blackjack.h"
@@ -222,7 +223,7 @@ void AMadCrapsHUD::Tick(float Dt)
     static const bool TestPacing=FParse::Param(FCommandLine::Get(),TEXT("PacingReview"));
     const auto Press=[PC](FKey Key){return !TestPacing && PC->WasInputKeyJustPressed(Key);};
     if(Press(EKeys::M)){
-        Muted=!Muted; RoomTimer=0;
+        Muted=!Muted; SportsBar::Quiet(Muted); RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
     }
     if(!Walking && Elapsed<0 && !Blackjack::Seated() && Press(EKeys::L)){ LedgerOpen=!LedgerOpen; LedgerPage=0; Hover=-1; }
@@ -323,6 +324,13 @@ void AMadCrapsHUD::Tick(float Dt)
         if(FilmClock>16.f) FPlatformMisc::RequestExit(false);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
+    if(FParse::Param(FCommandLine::Get(),TEXT("RemoteReview"))){
+        if(Crossed(.3f)){ SportsBar::Toggle(); SportsBar::RemoteToggle(); }
+        if(Crossed(45.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Remote0.png"),true,false);
+        if(Crossed(46.f)) AppScreen::Key(22); if(Crossed(47.f)) AppScreen::Key(20);
+        if(Crossed(51.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Remote1.png"),true,false);
+        if(Crossed(53.f)) FPlatformMisc::RequestExit(false);
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("TankReview"))){
         if(Crossed(.3f)){SportsBar::Toggle(); SportsBar::TankView();}
         int Shot=0; for(float T:{8.f,10.f,13.f}){ if(Crossed(T)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Tank%d.png"),Shot),true,false); ++Shot; }
@@ -445,7 +453,7 @@ void AMadCrapsHUD::Tick(float Dt)
         }
     };
     const bool WasWalking=Walking;
-    if(!Walking && Elapsed<0 && Landing<=0 && !House::Seated() && AtSlots<0 && !SportsBar::Darts() &&
+    if(!Walking && Elapsed<0 && Landing<=0 && !House::Seated() && AtSlots<0 && !SportsBar::Darts() && !SportsBar::Remote() &&
         (Press(EKeys::Tab)||Press(EKeys::W)||(WalkTest&&Crossed(2)))) WalkMode(true);
     if(Walking){
         auto Key=[&](FKey K){return double(PC->IsInputKeyDown(K));};
@@ -471,6 +479,7 @@ void AMadCrapsHUD::Tick(float Dt)
         const bool InBar=WalkEye.Y<-1036;
         if(InBar!=SportsBar::Inside())SportsBar::Toggle();
         if(InBar&&Press(EKeys::T))SportsBar::Channel();
+        if(InBar&&Press(EKeys::R)){WalkMode(false);SportsBar::RemoteToggle();return;}
         if(InBar&&(Press(EKeys::Q)||(Press(EKeys::E)&&Pool::Near(WalkEye)))){WalkMode(false);Pool::Enter();return;}
         if(InBar&&Press(EKeys::N)){auto Ids=RaceFeed::EventIds();if(Ids.Num())RaceFeed::SetEvent(Ids[(Ids.Find(RaceFeed::Event())+1)%Ids.Num()]);}
         if(Press(EKeys::B)){WalkMode(false);SportsBar::Toggle();}
@@ -537,7 +546,7 @@ void AMadCrapsHUD::Tick(float Dt)
             Goal=FVector(Shot==0?212.:Shot==2?460.:410.,Centers[Shot]-1500,Shot==0?89.:132.);
             Aim=(FVector(685,Centers[Shot]-1500,132)-Goal).Rotation(); Fov=Shot==0?74.f:Shot==2?65.f:56.f;
         }else if(SportsBar::Inside()){
-            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?26.f:SportsBar::Tank()?58.f:78.f;
+            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Remote()?40.f:SportsBar::Darts()?26.f:SportsBar::Tank()?58.f:78.f;
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
@@ -687,7 +696,22 @@ void AMadCrapsHUD::Tick(float Dt)
         if(House::SpinLeft()>0)return;
         House::ClearPick(S.PlayerBalance);ResultTime=0;
     }
+    if(SportsBar::Inside()&&SportsBar::Remote()){
+        if(Press(EKeys::Escape)||Press(EKeys::R)){ SportsBar::RemoteToggle(); return; }
+        if(Press(EKeys::B)){ SportsBar::Leave(); return; }
+        // PC key -> Android TV remote key code.
+        const TPair<FKey,int> Pad[]={{EKeys::Up,19},{EKeys::Down,20},{EKeys::Left,21},{EKeys::Right,22},{EKeys::Enter,23},
+            {EKeys::BackSpace,4},{EKeys::H,3},{EKeys::Tab,82},{EKeys::SpaceBar,85},{EKeys::Comma,89},{EKeys::Period,90},
+            {EKeys::PageUp,166},{EKeys::PageDown,167},{EKeys::Equals,24},{EKeys::Hyphen,25},
+            {EKeys::Zero,7},{EKeys::One,8},{EKeys::Two,9},{EKeys::Three,10},{EKeys::Four,11},{EKeys::Five,12},{EKeys::Six,13},{EKeys::Seven,14},{EKeys::Eight,15},{EKeys::Nine,16}};
+        for(const auto& P:Pad) if(Press(P.Key)) AppScreen::Key(P.Value);
+        return;
+    }
     if(SportsBar::Inside()){
+        if(Press(EKeys::R)&&!SportsBar::Darts()){ SportsBar::RemoteToggle(); return; }
+        if(!SportsBar::Darts()&&Press(EKeys::LeftMouseButton)){
+            FVector From,Dir; if(PC->DeprojectMousePositionToWorld(From,Dir)&&SportsBar::HitScreen(From,Dir)){ SportsBar::RemoteToggle(); return; }
+        }
         if(Press(EKeys::B)||(Press(EKeys::Escape)&&!SportsBar::Darts())) SportsBar::Leave();
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();

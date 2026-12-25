@@ -8,4 +8,5 @@ void Start();                  // boots it in the background
 void Tick(float Dt);           // copies the newest frame into the texture
 UTexture2D* Texture();         // null until the first frame arrives
 void Sound(bool On);
+void Key(int Code);            // one Android remote-control key press
 }
