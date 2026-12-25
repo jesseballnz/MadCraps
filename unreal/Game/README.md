@@ -27,3 +27,16 @@ V opens or closes the room view. Left/right arrows move between three positions 
 ### Review a throw
 
 Press **L** between throws for the table ledger. Left/right selects a seat; up/down pages through bets. The left column is what is on the table now, including AI re-bets. The right is the previous throw, before new wagers, and reports profit/loss excluding returned stakes. Automatic throws pause until you press **L** again. Check `ITERATIONS.md` for the playtest queue.
+
+## Blackjack (J)
+
+From the craps floor, between throws, press **J** to sit at the blackjack table; **J** or **Esc** leaves. The bankroll and selected chip are shared with craps.
+
+- Bet with arrows or by clicking your circle (right-click takes a chip back). 1–5 pick a $5/$10/$25/$100/$500 chip, Backspace clears. Limits $5–$500.
+- Space/Enter deals. H hit, S stand, D double, P split, Y/N insurance. The on-screen buttons are clickable.
+- Scroll or =/- zooms, Home resets the view, F1 hides key hints, R refills an empty rack.
+- House rules: six decks, reshuffle at the 78-card cut, dealer stands on all 17s and peeks under an ace or ten, blackjack pays 3:2, insurance 2:1, double any two cards (also after a split), split to four hands, split aces take one card each, no surrender.
+
+`clang++ -std=c++17 -Wall -I ../Source/MadCraps check_blackjack.cpp -o /tmp/bj_rules && /tmp/bj_rules` (from `Tools/`) tests the rules without Unreal. `-BlackjackReview` plays a scripted session and writes `Saved/BJ*.png`; `-BlackjackKeys` presses the real keys and logs `BlackjackKey` lines. Both exit by themselves.
+
+To regenerate the print: `swift unreal/Game/Tools/blackjack_art.swift build` from the repository root, then run `Tools/blackjack_surface.py` with `UnrealEditor-Cmd <uproject> -run=pythonscript -script=<absolute path> -EnablePlugins=PythonScriptPlugin -AllowCommandletRendering`.

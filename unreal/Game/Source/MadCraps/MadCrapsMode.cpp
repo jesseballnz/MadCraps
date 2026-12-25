@@ -16,6 +16,7 @@
 #include "BarTV.h"
 #include "SportsBar.h"
 #include "WalkFloor.h"
+#include "Blackjack.h"
 #include "RaceFeed.h"
 #include "MediaTexture.h"
 #include "MediaPlayer.h"
@@ -50,6 +51,7 @@ void AMadCrapsMode::StartPlay()
     Super::StartPlay();
     Pit::Build(Table);
     House::Build(Table);
+    Blackjack::Build(Table);
     SportsBar::Build(Table);
     Cast.Build(Table);
     BetGuests();
@@ -221,7 +223,7 @@ void AMadCrapsHUD::Tick(float Dt)
         Muted=!Muted; RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
     }
-    if(!Walking && Elapsed<0 && Press(EKeys::L)){ LedgerOpen=!LedgerOpen; LedgerPage=0; Hover=-1; }
+    if(!Walking && Elapsed<0 && !Blackjack::Seated() && Press(EKeys::L)){ LedgerOpen=!LedgerOpen; LedgerPage=0; Hover=-1; }
     if(LedgerOpen){
         if(Press(EKeys::Right)||Press(EKeys::Left)){
             LedgerSeat=(LedgerSeat+(Press(EKeys::Right)?1:4))%5; LedgerPage=0;
@@ -238,6 +240,14 @@ void AMadCrapsHUD::Tick(float Dt)
     if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); }
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
+    {   // Blackjack (J): owns input, camera and sound while seated, so the pit waits.
+        Blackjack::Io Seat{PC,Mode->TableCamera.Get(),&S.PlayerBalance,&Chip,Step,
+            Elapsed<0 && Landing<=0 && !Walking && !House::Seated() && AtSlots<0 && !SportsBar::Inside()};
+        // Miles's roulette result lines talk about numbers and spins.
+        Seat.Call=[this](const TCHAR* Name,float Level){ if(DealerIndex!=1 || !FString(Name).StartsWith(TEXT("rl_"))) Cue(Name,Level,true); };
+        Seat.Sound=[this](const TCHAR* Name,float Level){ Sfx(Name,Level); };
+        if(Blackjack::Run(Seat)){ Hover=-1; CleanView=false; Bed(Dt,TEXT("poker")); return; }
+    }
     if(TestPacing){
         static double Start=FPlatformTime::Seconds(),Last=Start;
         static int Phase=0; static TArray<double> Samples;
@@ -912,6 +922,7 @@ void AMadCrapsHUD::DrawHUD()
         float Width,Height; GetTextSize(Str,Width,Height,nullptr,Scale*K);
         DrawText(Str,C,X-Width*.5f,Y-Height*.5f,nullptr,Scale*K);
     };
+    if(Blackjack::Seated()){ Blackjack::Draw(this,Canvas,S.PlayerBalance); return; }
     float MX=-1,MY=-1; PC->GetMousePosition(MX,MY); Hover=-1;
 
     if(LedgerOpen){
@@ -958,7 +969,7 @@ void AMadCrapsHUD::DrawHUD()
                 else if(AtSlots>=0) Nav=TEXT("Esc  back to floor   /   S  leave slots   /   G  casino   /   M  sound   /   F1  hide");
                 else if(House::Seat()==0) Nav=TEXT("Esc  back to floor   /   K  leave poker   /   G  casino   /   M  sound   /   F1  hide");
                 else if(House::Seat()==1) Nav=TEXT("Esc  back to floor   /   O  leave roulette   /   G  casino   /   M  sound   /   F1  hide");
-                else Nav=TEXT("W  walk   /   Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   K  poker   /   O  roulette   /   S  slots   /   B  sports bar   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
+                else Nav=TEXT("W  walk   /   Arrows  look   /   Scroll  zoom   /   Z  bets   /   V  camera   /   J  blackjack   /   K  poker   /   O  roulette   /   S  slots   /   B  sports bar   /   G  casino   /   C  dealer   /   M  sound   /   F1  hide");
                 const float NW=FMath::Min(W/K-20.f,1400.f);
                 DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-30*K,NW*K,26*K);
                 Label(Nav,W*.5,H-17*K,1.0f,FLinearColor(.96,.89,.73,.9f));
