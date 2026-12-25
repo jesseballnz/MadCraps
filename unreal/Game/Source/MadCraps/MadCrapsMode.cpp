@@ -16,6 +16,7 @@
 #include "BarTV.h"
 #include "SportsBar.h"
 #include "WalkFloor.h"
+#include "Pool.h"
 #include "Blackjack.h"
 #include "RaceFeed.h"
 #include "MediaTexture.h"
@@ -53,6 +54,7 @@ void AMadCrapsMode::StartPlay()
     House::Build(Table);
     Blackjack::Build(Table);
     SportsBar::Build(Table);
+    Pool::Build(Table);
     Cast.Build(Table);
     BetGuests();
     Pit::Room(Table,0);
@@ -366,6 +368,11 @@ void AMadCrapsHUD::Tick(float Dt)
     SportsBar::Tick(Step);
     {FString C; while(SportsBar::TakeCue(C)){ if(C.StartsWith(TEXT("sfx:"))) Sfx(*C.Mid(4),.9f); else Cue(C,.9f,!C.StartsWith(TEXT("guest"))); }}
     RaceFeed::Tick(Step);
+    {   // Pool: owns input and camera while you're at the table.
+        Pool::Io Table{PC,Mode->TableCamera.Get(),Step};
+        Table.Sound=[this](const TCHAR* Name,float Level){ Sfx(Name,Level); };
+        if(Pool::Run(Table)){ Hover=-1; CleanView=false; Bed(Dt,BedName); return; }
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("RaceTest"))){
         static int Phase=0; static double T0=0; T0+=Step;
         const auto& Bd=RaceFeed::Board();
@@ -438,21 +445,22 @@ void AMadCrapsHUD::Tick(float Dt)
         FVector Move=FRotator(0,WalkAim.Yaw,0).RotateVector(Local.GetSafeNormal())*(Key(EKeys::LeftShift)?345.:185.)*Step;
         if(WalkTest){
             static int Index=0;
-            const FVector Way[]={{330,-250,74},{330,-775,74},{330,-1140,74},{40,-1140,74},{40,-1710,74},{40,-1140,74},{330,-1140,74},{330,-250,74}};
-            if(Index<8){
+            const FVector Way[]={{330,-250,74},{230,-330,74},{230,-775,74},{330,-1140,74},{120,-1140,74},{120,-1710,74},{120,-1140,74},{420,-1140,74},{330,-775,74},{330,-250,74}};
+            if(Index<10){
                 FVector To=Way[Index]-WalkEye; WalkAim=To.Rotation();Move=To.GetClampedToMaxSize(180.*Step);
-                if(To.Size()<.1){
+                if(To.Size()<40.){
                     UE_LOG(LogTemp,Display,TEXT("WALK point=%d x=%.1f y=%.1f bar=%d"),Index,WalkEye.X,WalkEye.Y,SportsBar::Inside());
                     Index++;
                 }
             }else Move=FVector::ZeroVector;
-            if(Index==8||FilmClock>36)FPlatformMisc::RequestExit(false);
+            if(Index==10||FilmClock>36)FPlatformMisc::RequestExit(false);
             for(int i=0;i<5;i++) if(Crossed(4.2f+i*2.45f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Walk%d.png"),i),true,false);
         }
         WalkFloor::Move(WalkEye,Move);
         const bool InBar=WalkEye.Y<-1036;
         if(InBar!=SportsBar::Inside())SportsBar::Toggle();
         if(InBar&&Press(EKeys::T))SportsBar::Channel();
+        if(InBar&&(Press(EKeys::Q)||(Press(EKeys::E)&&Pool::Near(WalkEye)))){WalkMode(false);Pool::Enter();return;}
         if(InBar&&Press(EKeys::N)){auto Ids=RaceFeed::EventIds();if(Ids.Num())RaceFeed::SetEvent(Ids[(Ids.Find(RaceFeed::Event())+1)%Ids.Num()]);}
         if(Press(EKeys::B)){WalkMode(false);SportsBar::Toggle();}
         else if(Press(EKeys::Tab)||Press(EKeys::Escape))WalkMode(false);
@@ -673,6 +681,7 @@ void AMadCrapsHUD::Tick(float Dt)
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();
         else if(Press(EKeys::F)) SportsBar::TankView();
+        else if(Press(EKeys::Q)&&!SportsBar::Darts()) Pool::Enter();
         else if(SportsBar::Darts() && (Press(EKeys::One)||Press(EKeys::Two))) SportsBar::StartDarts(Press(EKeys::Two));
         else if((Press(EKeys::SpaceBar)||Press(EKeys::LeftMouseButton))&&SportsBar::Darts()) SportsBar::Throw();
         else{
@@ -940,6 +949,7 @@ void AMadCrapsHUD::DrawHUD()
         DrawText(Str,C,X-Width*.5f,Y-Height*.5f,nullptr,Scale*K);
     };
     if(Blackjack::Seated()){ Blackjack::Draw(this,Canvas,S.PlayerBalance); return; }
+    if(Pool::Active()){ Pool::Draw(this,Canvas); return; }
     float MX=-1,MY=-1; PC->GetMousePosition(MX,MY); Hover=-1;
 
     if(LedgerOpen){
@@ -979,7 +989,7 @@ void AMadCrapsHUD::DrawHUD()
             else {
                 FString Nav;
                 if(Walking){
-                    const TCHAR* Action=SportsBar::Inside()?(WalkEye.X<-410 && WalkEye.Y<-1580?TEXT("E  darts"):TEXT("E  bar view    T  channel    N  race")):
+                    const TCHAR* Action=SportsBar::Inside()?(Pool::Near(WalkEye)?TEXT("E or Q  play pool"):WalkEye.X<-410 && WalkEye.Y<-1580?TEXT("E  darts"):TEXT("E  bar view    Q  pool    T  channel    N  race")):
                         WalkEye.Y<-421?TEXT("Follow passage"):WalkEye.Y>270?TEXT("E  slots"):WalkEye.X<-295?TEXT("E  poker"):WalkEye.X>295?TEXT("E  roulette"):TEXT("E  craps");
                     Nav=FString::Printf(TEXT("WASD  walk   /   Mouse or arrows  look   /   Shift  faster   /   %s   /   Tab or Esc  stop   /   B  bar"),Action);
                 }else if(SportsBar::Inside()) Nav=SportsBar::Hint();

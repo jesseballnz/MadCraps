@@ -415,15 +415,15 @@ void Build(AActor* Root){
     TV({688,-320,177},200,112.5,Emissive,1,nullptr,-90.f);
     Ink({676,-320,107},FRotator(0,180,0),TEXT("TRACKSIDE"),9,FColor(255,214,130));
     for(int k=0;k<2;k++){
-        const double Y=20.+k*180.;
-        Steel.Turn({320,Y,-90},{{.01,0},{25,0},{24,3},{6,6},{5,94},{28,101},{.01,101}});
-        Wood.Turn({320,Y,0},{{.01,11},{39,11},{41,13},{41,16},{39,17},{.01,17}},48);
-        Gold.Ring({320,Y,13},41,.8);
-        for(int i:{-1,1})Lounge::Stool({320,Y+i*63,-90},Hide,Gold,Steel);
+        const double Y=20.+k*180.;   // clear of the doorway and the pool table
+        Steel.Turn({440,Y,-90},{{.01,0},{25,0},{24,3},{6,6},{5,94},{28,101},{.01,101}});
+        Wood.Turn({440,Y,0},{{.01,11},{39,11},{41,13},{41,16},{39,17},{.01,17}},48);
+        Gold.Ring({440,Y,13},41,.8);
+        for(int i:{-1,1})Lounge::Stool({440,Y+i*63,-90},Hide,Gold,Steel);
     }
     Hide.Attach(Owner,Origin,Leather); Gold.Attach(Owner,Origin,Metal);
     Steel.Attach(Owner,Origin,Dark); Wood.Attach(Owner,Origin,Walnut);
-    Light({330,-12,142},FLinearColor(1,.73,.5),2300,480);
+    Light({440,-12,142},FLinearColor(1,.73,.5),2300,480);
     Light({20,200,250},FLinearColor(1,.86,.68),5200,900);
     Light({-200,0,260},FLinearColor(.72,.8,1),1800,640);
     Light({400,300,250},FLinearColor(1,.74,.5),1600,560);
@@ -487,7 +487,7 @@ void Channel(){
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==0?TEXT("BETMAN TV"):BigMode==3?TEXT("TS2"):TEXT("TS1")));
     BarTV::Hear(BigMode==0?0:BigMode==3?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   Q  pool   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
