@@ -30,10 +30,15 @@ static UStaticMeshComponent* Box(FVector P,FVector Size,FLinearColor C,UMaterial
     M->SetupAttachment(Owner->GetRootComponent());
     M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     M->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,Round?TEXT("/Engine/BasicShapes/Cylinder.Cylinder"):TEXT("/Engine/BasicShapes/Cube.Cube")));
-    M->SetRelativeLocation(Origin+P); M->SetRelativeRotation(Rot); M->SetRelativeScale3D(Size/100.0); M->SetCastShadow(false);
+    M->SetRelativeLocation(Origin+P); M->SetRelativeRotation(Rot); M->SetRelativeScale3D(Size/100.0);
+    M->SetCastShadow(true);   // Lumen and ray-traced shadows need the bar to actually cast
     if(Mat) M->SetMaterial(0,Mat);
     else if(auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
-        if(auto* D=M->CreateDynamicMaterialInstance(0,Base)) D->SetVectorParameterValue(TEXT("Color"),C);
+        if(auto* D=M->CreateDynamicMaterialInstance(0,Base)){
+            D->SetVectorParameterValue(TEXT("Color"),C);
+            D->SetScalarParameterValue(TEXT("Roughness"),0.55f);
+            D->SetScalarParameterValue(TEXT("Metallic"),0.f);
+        }
     M->RegisterComponent();
     return M;
 }
@@ -49,7 +54,8 @@ static UTextRenderComponent* Ink(FVector P,FRotator R,const FString& T,float Siz
 }
 static void Light(FVector P,FLinearColor C,float Intensity=2600,float Radius=700){
     auto* L=NewObject<UPointLightComponent>(Owner); L->SetupAttachment(Owner->GetRootComponent());
-    L->SetRelativeLocation(Origin+P); L->SetLightColor(C); L->SetIntensity(Intensity); L->SetAttenuationRadius(Radius); L->SetCastShadows(false);
+    L->SetRelativeLocation(Origin+P); L->SetLightColor(C); L->SetIntensity(Intensity); L->SetAttenuationRadius(Radius);
+    L->SetCastShadows(false);   // the room is lit by the lamps; mesh shadows are enough, light shadows blacked the bar out
     L->RegisterComponent();
 }
 // 16:9 television. Group collects the bezel and the glass so a mode can hide both.
@@ -168,10 +174,21 @@ void Build(AActor* Root){
     if(bBuilt||!Root) return; bBuilt=true; Owner=Root;
     UMaterialInterface* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
     UMaterialInterface* Leather=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
+    UMaterialInterface* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"));
     UMaterialInterface* Emissive=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+    UMaterialInterface* Shape=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     const FLinearColor Paint(.055,.032,.024), Brass(.78,.58,.2), Carpet(.09,.012,.02);
+    // A finish the ray tracer can actually see. BasicShapeMaterial takes Roughness, Metallic and Specular.
+    auto Finish=[&](UStaticMeshComponent* M,float Rough,float Metal,float Spec=0.5f){
+        if(!M||!Shape) return;
+        if(auto* D=M->CreateDynamicMaterialInstance(0,Shape)){
+            D->SetScalarParameterValue(TEXT("Roughness"),Rough);
+            D->SetScalarParameterValue(TEXT("Metallic"),Metal);
+            D->SetScalarParameterValue(TEXT("Specular"),Spec);
+        }
+    };
     // Shell. Painted walls, walnut only on panel-sized faces, carpet repeat 22 cm not 1 m.
-    Box({0,0,-96},{1440,960,12},Carpet);
+    Box({0,0,-96},{1440,960,12},Carpet,Cloth);   // the craps cloth, not a flat red slab
     for(int k=-32;k<=32;k++) Box({k*22.f,0,-89.55f},{8,940,.3},FLinearColor(.14,.02,.03));
     for(int k=-21;k<=21;k++) Box({0,k*22.f,-89.4f},{1420,8,.3},FLinearColor(.055,.008,.014));
     Box({0,472,110},{1440,16,400},Paint);
@@ -185,8 +202,8 @@ void Build(AActor* Root){
     Wainscot(464,-680,-600,false,Walnut);
     Wainscot(464,640,700,false,Walnut);
     for(int k=0;k<3;k++) Box({704,-430+k*130.f,-28},{6,100,100},FLinearColor(.04,.025,.015),Walnut);   // low panels, clear of the booth backs
-    Box({-704,0,12},{4,860,3},Brass);
-    Box({704,0,12},{4,860,3},Brass);
+    Finish(Box({-704,0,12},{4,860,3},Brass),0.22f,1.f,0.8f);
+    Finish(Box({704,0,12},{4,860,3},Brass),0.22f,1.f,0.8f);
     Ink({0,-458,130},FRotator(0,90,0),TEXT("THE CASINO"),12,FColor(255,210,120));
     // Video wall. Every picture is 16:9. The pair is 32:9. Single mode is one 16:9 in the same frame, not a stretched portrait.
     const float SW=208.f, SH=117.f;   // 208/117 = 1.778
@@ -206,23 +223,28 @@ void Build(AActor* Root){
     FullLabel=Ink({20,448,108},FRotator(0,-90,0),TEXT("TS1"),8,FColor(255,214,130)); FullLabel->SetVisibility(false); FullBits.Add(FullLabel);
     Ink({20,376,286},FRotator(0,-90,0),TEXT("SPORTS BAR"),20,FColor(255,78,128));   // on the soffit, clear of the pictures
     Box({20,384,286},{240,4,28},FLinearColor(.03,.01,.02));
-    // Race board beside the screens, tall enough for six lines. Text starts inside the panel and runs toward -X.
-    Box({510,460,176},{196,6,188},FLinearColor(.012,.02,.028));
-    Box({510,464,176},{208,4,200},Brass);
-    Head=Ink({598,452,248},FRotator(0,-90,0),TEXT("BETMAN TV"),11,FColor(255,210,120),true);
-    Sub=Ink({598,452,228},FRotator(0,-90,0),TEXT(""),8,FColor(240,240,240),true);
-    Cond=Ink({598,452,210},FRotator(0,-90,0),TEXT(""),7,FColor(160,200,255),true);
-    StartT=Ink({598,452,194},FRotator(0,-90,0),TEXT(""),7,FColor(160,255,170),true);
-    for(int i=0;i<6;i++) Runners[i]=Ink({598,452,170-i*16.f},FRotator(0,-90,0),TEXT(""),7.5f,FColor(235,235,235),true);
+    // Race board under the pictures. Text sits in front of the panel (Y 448 vs panel face 453) or the panel hides it.
+    Box({20,456,52},{440,6,78},FLinearColor(.012,.02,.028));
+    Box({20,460,52},{452,4,86},Brass);
+    // Same facing as the TS1 and TS2 plates, which read correctly from the entrance.
+    Head=Ink({20,448,78},FRotator(0,-90,0),TEXT("BETMAN TV"),16,FColor(255,210,120));
+    Sub=Ink({20,448,56},FRotator(0,-90,0),TEXT("Race information loading"),11,FColor(240,240,240));
+    Cond=Ink({20,448,40},FRotator(0,-90,0),TEXT(""),9,FColor(160,200,255));
+    StartT=Ink({20,448,26},FRotator(0,-90,0),TEXT(""),9,FColor(160,255,170));
+    for(int i=0;i<6;i++) Runners[i]=Ink({i<3?-150:150,448,12-(i%3)*12.f},FRotator(0,-90,0),TEXT(""),8,FColor(235,235,235));
+    BarTV::Start(Owner,1); BarTV::Start(Owner,2); bStreamOpen=true;
     // Feature tank on the back wall, long axis along X so the existing school stays inside the glass.
     // Water column Z 90-220. Fish offset in Pit.cpp must match this centre.
     {
         const float CX=-430, CY=448, CZ=155;
         Box({CX,CY,CZ-78},{330,46,16},Paint,Walnut);                              // base under the full tank
-        Box({CX,CY,CZ-68},{322,42,4},Brass);
-        Box({CX,CY+16,CZ},{304,6,140},FLinearColor(.0,.07,.12));                  // back, 32 cm behind the fish
-        Box({CX-156,CY,CZ},{8,40,140},FLinearColor(.0,.05,.08));
-        Box({CX+156,CY,CZ},{8,40,140},FLinearColor(.0,.05,.08));
+        Finish(Box({CX,CY,CZ-68},{322,42,4},Brass),0.2f,1.f,0.85f);
+        auto* Water=Box({CX,CY+16,CZ},{304,6,140},FLinearColor(.02,.16,.24));
+        if(auto* D=Water->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.16,.24)); D->SetScalarParameterValue(TEXT("Roughness"),0.35f); }
+        auto* EndL=Box({CX-156,CY,CZ},{8,40,140},FLinearColor(.02,.12,.18));
+        if(auto* D=EndL->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.12,.18)); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
+        auto* EndR=Box({CX+156,CY,CZ},{8,40,140},FLinearColor(.02,.12,.18));
+        if(auto* D=EndR->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.12,.18)); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
         Box({CX,CY,CZ-64},{300,36,8},FLinearColor(.72,.62,.4));
         Box({CX-100,CY,CZ-50},{40,24,20},FLinearColor(.16,.14,.12));
         Box({CX+80,CY+2,CZ-48},{48,26,24},FLinearColor(.14,.12,.11));
@@ -231,20 +253,20 @@ void Build(AActor* Root){
             const float X=CX-110+k*42.f, H=16.f+(k%3)*7.f;
             Box({X,CY,CZ-60+H*.5f},{6,6,H},Cor[k%4],nullptr,true);
         }
-        Box({CX,CY,CZ+66},{308,40,3},FLinearColor(.45,.75,.95),Emissive);
-        Light({CX,CY-30,CZ+10},FLinearColor(.4,.75,1),1800,300);
+        Box({CX,CY,CZ+66},{308,40,3},FLinearColor(.08,.16,.24),Emissive);
+        Light({CX,CY-30,CZ+10},FLinearColor(.45,.7,.95),700,240);
     }
     // Bar: 107 cm to the top, 62 cm deep, stools at 76 cm. It sits on the side wall, out of the screen sightline.
     Box({-630,160,-39},{62,500,102},Paint,Walnut);
     Box({-630,160,14.5},{76,516,5},Paint,Walnut);
     Box({-596,160,16},{8,500,4},FLinearColor(.16,.04,.03),Leather);
-    Box({-592,160,-68},{5,490,4},Brass);
+    Finish(Box({-592,160,-68},{5,490,4},Brass),0.2f,1.f,0.85f);
     for(int k=0;k<7;k++){
         const float Y=-40.f+k*62.f;
-        Box({-575,Y,-55.5},{9,9,69},Brass,nullptr,true);
-        Box({-575,Y,-70},{28,28,2},Brass,nullptr,true);
+        Finish(Box({-575,Y,-55.5},{9,9,69},Brass,nullptr,true),0.25f,1.f,0.8f);
+        Finish(Box({-575,Y,-70},{28,28,2},Brass,nullptr,true),0.25f,1.f,0.8f);
         Box({-575,Y,-17.5},{36,36,7},FLinearColor(.18,.045,.03),Leather,true);
-        Box({-575,Y,-12},{30,30,2},Brass,nullptr,true);
+        Finish(Box({-575,Y,-12},{30,30,2},Brass,nullptr,true),0.25f,1.f,0.8f);
     }
     for(int s=0;s<2;s++){
         const float Z=s?92.f:48.f;
@@ -252,18 +274,20 @@ void Build(AActor* Root){
         const FLinearColor Bottle[4]={FLinearColor(.62,.38,.08),FLinearColor(.08,.32,.14),FLinearColor(.55,.08,.1),FLinearColor(.75,.7,.55)};
         for(int k=0;k<12;k++){
             const FVector B(-692,160-190+k*34.f,Z+16);
-            Box(B,{6.5,6.5,24},Bottle[k%4],nullptr,true);
-            Box(B+FVector(0,0,16),{2.4,2.4,8},Bottle[k%4],nullptr,true);
+            auto* Body=Box(B,{6.5,6.5,24},Bottle[k%4],nullptr,true);
+            if(auto* D=Body->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),Bottle[k%4]); D->SetScalarParameterValue(TEXT("Roughness"),0.18f); D->SetScalarParameterValue(TEXT("Specular"),0.8f); }
+            auto* Neck=Box(B+FVector(0,0,16),{2.4,2.4,8},Bottle[k%4],nullptr,true);
+            if(auto* D=Neck->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),Bottle[k%4]); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
         }
     }
     Box({-698,160,158},{6,260,28},FLinearColor(.05,.01,.02));                 // between the bottles and the lights
     Ink({-692,160,158},FRotator(0,0,0),TEXT("SPORTS BAR"),16,FColor(255,70,120));
-    Light({-640,160,250},FLinearColor(1,.2,.35),700,220);
+    Light({-640,160,250},FLinearColor(1,.55,.4),2400,420);
     for(int i=0;i<4;i++){
         const float Y=-10.f+i*110.f;
-        Box({-610,Y,268},{2.2,2.2,64},Brass,nullptr,true);
+        Finish(Box({-610,Y,268},{2.2,2.2,64},Brass,nullptr,true),0.2f,1.f,0.85f);
         Box({-610,Y,234},{24,24,3},FLinearColor(1,.82,.5),Emissive,true);
-        Light({-610,Y,220},FLinearColor(1,.7,.38),900,220);
+        Light({-610,Y,200},FLinearColor(1,.82,.62),2200,340);
     }
     // Booths. Seat top 46 cm, table top 76 cm, back 110 cm. Not crates.
     for(int k=0;k<4;k++){
@@ -271,7 +295,7 @@ void Build(AActor* Root){
         Box({668,Y,-8},{10,132,150},FLinearColor(.15,.035,.03),Leather);
         Box({646,Y,-62},{36,128,12},FLinearColor(.16,.04,.03),Leather);
         Box({600,Y,-48},{64,64,8},Paint,Walnut);
-        Box({600,Y,-69},{6,6,42},Brass,nullptr,true);
+        Finish(Box({600,Y,-69},{6,6,42},Brass,nullptr,true),0.25f,1.f,0.8f);
     }
     TV({688,-300,200},200,112,Emissive,1,nullptr,90.f);   // 16:9, bottom 234 cm above the floor, clear of the booths
     Box({682,-300,140},{214,4,8},Brass,nullptr,false,FRotator(0,90,0));
@@ -279,13 +303,14 @@ void Build(AActor* Root){
     // Two high-tops so the floor is a room, not a void. Top at 107 cm.
     for(int k=0;k<2;k++){
         const float Y=20.f+k*170.f;
-        Box({210,Y,-20},{8,8,140},Brass,nullptr,true);
+        Finish(Box({210,Y,-20},{8,8,140},Brass,nullptr,true),0.22f,1.f,0.85f);
         Box({210,Y,15},{68,68,4},Paint,Walnut);
-        Box({210,Y,-68},{36,36,2},Brass,nullptr,true);
+        Finish(Box({210,Y,-68},{36,36,2},Brass,nullptr,true),0.22f,1.f,0.85f);
     }
-    Light({20,200,250},FLinearColor(1,.78,.5),2200,700);
-    Light({-200,0,260},FLinearColor(.55,.65,1),900,500);
-    Light({400,300,250},FLinearColor(1,.6,.35),800,400);
+    Light({20,200,250},FLinearColor(1,.86,.68),5200,900);
+    Light({-200,0,260},FLinearColor(.72,.8,1),1800,640);
+    Light({400,300,250},FLinearColor(1,.74,.5),1600,560);
+    Light({-500,160,160},FLinearColor(1,.8,.6),1600,420);   // over the counter, so the walnut reads
     BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
@@ -323,6 +348,7 @@ void Channel(){
     for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(!Split);
     if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1;
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
+    BarTV::Hear(BigMode==2?2:1);
 }
 FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
@@ -362,8 +388,7 @@ void Tick(float Dt){
             }
         }
     }
-    static float Warm=0; Warm+=Dt;
-    if((bInside||Warm>6.f)&&!bStreamOpen){ bStreamOpen=true; if(!BarTV::Playing(1)) BarTV::Start(Owner,1); if(!BarTV::Playing(2)) BarTV::Start(Owner,2); }
+    BarTV::Tick(Dt);
     for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch)) S.M->SetTextureParameterValue(TEXT("Texture"),Tex);
     if(BoardClock>=1.f){
         BoardClock=0;
