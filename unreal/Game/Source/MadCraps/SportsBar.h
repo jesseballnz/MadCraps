@@ -16,6 +16,10 @@ FString Hint();
 void Channel();   // T: big screen split / TS1 / TS2
 bool Darts();                   // dart mode (D in the bar)
 void DartsToggle();
+struct Visit { int Left=301, Points[3]={-1,-1,-1}, Total=0; bool Bust=false; };
+struct Scorecard { Visit Row[2]; int Active=0, Round=1; bool Local=false; FString Status; };
+const Scorecard& Scores();
+void StartDarts(bool Local);
 bool Replaying();
 bool TakeCue(FString& Clip);   // "sfx:name" or a dealer clip name
 void Throw();                   // Space in dart mode

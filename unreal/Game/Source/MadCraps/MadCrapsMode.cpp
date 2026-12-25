@@ -285,6 +285,15 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Wait>4&&Wait-Dt<=4)UE_LOG(LogTemp,Display,TEXT("BarTV 4s playing=%d"),BarTV::Playing());
         if(Wait>12){UE_LOG(LogTemp,Display,TEXT("BarTV 12s playing=%d tex=%d"),BarTV::Playing(),BarTV::Texture()?(int)BarTV::Texture()->GetWidth():-1);FPlatformMisc::RequestExit(false);}
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("VisitReview"))){
+        if(Crossed(3.f)){SportsBar::Toggle(); SportsBar::DartsToggle(); SportsBar::StartDarts(true);}
+        if(Crossed(26.f)) SportsBar::StartDarts(false);
+        for(float T:{6.f,8.6f,11.2f,15.4f,18.f,20.6f,27.f,29.6f,32.2f}) if(Crossed(T)) SportsBar::Throw();
+        int Index=0; for(float T:{5.8f,7.5f,12.7f,15.1f,22.f,25.f,43.5f,47.f}){
+            if(Crossed(T))FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Leg%d.png"),Index),true,false); ++Index;
+        }
+        if(FilmClock>48.f) FPlatformMisc::RequestExit(false);
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
     const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
     if(PokerReview && Crossed(.3f))House::Toggle(0);
@@ -476,7 +485,7 @@ void AMadCrapsHUD::Tick(float Dt)
             Goal=FVector(Shot==0?212.:Shot==2?460.:410.,Centers[Shot]-1500,Shot==0?89.:132.);
             Aim=(FVector(685,Centers[Shot]-1500,132)-Goal).Rotation(); Fov=Shot==0?74.f:Shot==2?65.f:56.f;
         }else if(SportsBar::Inside()){
-            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?58.f:78.f;
+            CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?26.f:78.f;
         }else if(HouseShot){
             CleanView=true;
             const bool Wheel=FilmClock>2.2f;
@@ -630,6 +639,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::B)||(Press(EKeys::Escape)&&!SportsBar::Darts())) SportsBar::Leave();
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();
+        else if(SportsBar::Darts() && (Press(EKeys::One)||Press(EKeys::Two))) SportsBar::StartDarts(Press(EKeys::Two));
         else if(Press(EKeys::SpaceBar)&&SportsBar::Darts()) SportsBar::Throw();
         else{
             if(Press(EKeys::Left)) SportsBar::Look(-8,0);
@@ -862,7 +872,7 @@ void AMadCrapsHUD::Tick(float Dt)
     const float BeforeTake=S.PlayerBalance;
     if(Take?S.RemoveBet(Zone):S.PlaceBet(Zone,Chip)){
         if(!Take) PreferredSpots.Add(Zone,Slot);
-        Pit::Stack(S,PreferredSpots); Cue(TEXT("chip"),.68f); Sfx(TEXT("chips_stack"),.45f);
+        Pit::Stack(S,PreferredSpots); Cue(TEXT("chip"),.68f);
         Call=FString(Take?TEXT("Removed   /   "):TEXT("Bet   /   "))+Spot.Name;
         if(Take){Call=FString::Printf(TEXT("$%.2f returned to rack"),S.PlayerBalance-BeforeTake);ResultTime=2;}
     }else if(Take){Call=TEXT("No removable chip here");ResultTime=2;}
@@ -934,6 +944,26 @@ void AMadCrapsHUD::DrawHUD()
                 DrawRect(FLinearColor(.004,.008,.012,.62),W*.5-NW*K*.5,H-30*K,NW*K,26*K);
                 Label(Nav,W*.5,H-17*K,1.0f,FLinearColor(.96,.89,.73,.9f));
             }
+        }
+        if(SportsBar::Inside() && SportsBar::Darts()){
+            const auto& Match=SportsBar::Scores();
+            for(int i=0;i<2;i++){
+                const auto& Row=Match.Row[i]; const bool Active=Match.Active==i;
+                const float X=i?W-161*K:161*K; const auto Accent=Active?Mint:Cream;
+                DrawRect(Night,X-141*K,32*K,282*K,240*K);
+                DrawRect(Active?Mint:Gold,X-141*K,32*K,282*K,4*K);
+                const TCHAR* Name=Match.Local?(i?TEXT("PLAYER 2"):TEXT("PLAYER 1")):(i?TEXT("RICO   /   AI"):TEXT("YOU"));
+                Label(Name,X,61*K,1.55f,Accent);
+                Label(FString::FromInt(Row.Left),X,114*K,4.f,Cream);
+                for(int j=0;j<3;j++){
+                    float CX=X+(j-1)*82*K;
+                    DrawRect(FLinearColor(.04,.06,.075,.98),CX-38*K,163*K,76*K,46*K);
+                    Label(Row.Points[j]<0?FString(TEXT("-")):FString::FromInt(Row.Points[j]),CX,186*K,1.65f,Accent);
+                }
+                Label(Row.Bust?FString(TEXT("BUST")):FString::Printf(TEXT("VISIT    %d"),Row.Total),X,239*K,1.4f,Gold);
+            }
+            Badge(W*.5f,38*K,360,FString::Printf(TEXT("301    /    ROUND %d    /    %s"),Match.Round,Match.Active?(Match.Local?TEXT("PLAYER 2"):TEXT("RICO")):(Match.Local?TEXT("PLAYER 1"):TEXT("YOU"))),Mint);
+            Badge(W*.5f,H-65*K,460,Match.Status,Cream); return;
         }
         if(Walking)return;
         if(House::Seated()||AtSlots>=0){
