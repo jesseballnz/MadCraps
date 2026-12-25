@@ -336,24 +336,60 @@ void Build(AActor* Root){
         Box({-610,Y,234},{24,24,3},FLinearColor(1,.82,.5),Emissive,true);
         Light({-610,Y,200},FLinearColor(1,.82,.62),1050,300);
     }
-    // Framed local club jerseys, facing -X above the booth backs.
-    auto Jersey=[&](double Y,double Z,int Number,const TCHAR* Team,FLinearColor Colour){
-        const FRotator R(0,180,0);
-        Box({698,Y,Z},{9,104,124},Paint,Walnut);
-        Box({693,Y,Z},{2,97,117},Brass,Metal);
-        Box({691,Y,Z},{2,94,114},Paint,Dark);
-        Box({687,Y,Z},{4,49,83},Colour);
+    // Five shadow boxes. Viewed along +X, right is +Y. Keep clear of the side TV.
+    Lounge::Surface Jerseys,Gloves;
+    const TCHAR* Names[]={TEXT("QUINTEN PONGIA"),TEXT("NEW ZEALAND"),TEXT("JOSEPH PARKER"),TEXT("NEW ZEALAND"),TEXT("AUSTRALIA")};
+    const TCHAR* Legends[]={TEXT("KIWI 634   /   1995 WORLD CUP"),TEXT("RUGBY UNION   /   1995"),TEXT("HEAVYWEIGHT   /   AUCKLAND 2016"),TEXT("ONE DAY CRICKET   /   1992"),TEXT("ONE DAY CRICKET   /   1992")};
+    for(int k=0;k<5;k++){
+        const double Y=-151.+k*126.;
+        Wood.Pad({699,Y,132},{6,56,68},0,0,.07);
+        Gold.Pad({693,Y,132},{1.5,53,65},0,0,.06);
+        Hide.Pad({691,Y,132},{1.2,52,64},0,0,.06);
         for(int i:{-1,1}){
-            Box({687,Y+i*31,Z+25},{4,22,30},Colour,nullptr,false,FRotator(0,0,-i*24));
-            Box({684,Y+i*34,Z+17},{2,21,4},FLinearColor(.76,.62,.4),nullptr,false,FRotator(0,0,-i*24));
+            Wood.Pad({686,Y+54*i,132},{8,2,68},0,0,.13);
+            Wood.Pad({686,Y,132+66.*i},{8,54,2},0,0,.13);
+            Gold.Pad({678,Y+52*i,132},{.5,.5,64},0,0,.2);
+            Gold.Pad({678,Y,132+64.*i},{.5,52,.5},0,0,.2);
         }
-        Box({684,Y,Z-33},{2,49,4},FLinearColor(.76,.62,.4));
-        Box({684,Y,Z+41},{2,18,8},Paint,Dark);
-        Ink({681,Y,Z+22},R,Team,8,FColor(255,236,198));
-        Ink({681,Y,Z-5},R,FString::Printf(TEXT("%02d"),Number),32,FColor(255,244,220));
-    };
-    const TCHAR* Teams[]={TEXT("ACES"),TEXT("KINGS"),TEXT("JETS"),TEXT("WOLVES")};
-    const int Numbers[]={7,23,11,84};
+        Gold.Pad({688,Y,81},{1,42,9},0,0,.12);
+        Steel.Pad({686.8,Y,81},{.5,41.3,8.3},0,0,.12);
+        Ink({686,Y,84},FRotator(0,180,0),Names[k],6.7,FColor(255,228,165));
+        Ink({686,Y,77},FRotator(0,180,0),Legends[k],3.55,FColor(225,219,198));
+        if(k!=2){
+            const int Tile=k>2?k-1:k, First=Jerseys.UV.Num();
+            Jerseys.Grid(88,64,[&](double u,double v){
+                const double w=1-2*u, t=w*18+v*2+sin(v*6+w*3);
+                const double fold=.64*cos(t)+.24*sin(t*2.8)+.18*cos(34*v+6*w);
+                return FVector(685+2*w*w+fold,Y+49*w,94+99*v+1.6*w*w+.48*cos(t));
+            });
+            for(int i=First;i<Jerseys.UV.Num();i++){
+                auto& UV=Jerseys.UV[i]; UV=FVector2D(1-UV.X+Tile%2,UV.Y+Tile/2)*.5;
+            }
+        }else{
+            for(int i:{-1,1}){
+                const FVector P(675,Y+i*20.,141.+i*4.);
+                const FRotator R(0,0,i*16.);
+                auto Pad=[&](Lounge::Surface& S,FVector Offset,FVector Radii,double Power){
+                    int Start=S.Points.Num(); S.Pad(Offset,Radii,0,0,Power);
+                    for(int j=Start;j<S.Points.Num();j++){
+                        S.Points[j]=P+R.RotateVector(S.Points[j]);S.Normals[j]=R.RotateVector(S.Normals[j]);
+                        S.Tangents[j].TangentX=R.RotateVector(S.Tangents[j].TangentX);
+                    }
+                };
+                Pad(Gloves,{0,0,10},{12,14,17},.8);
+                Pad(Gloves,{-1,0,-2},{10,12,13},.84);
+                Pad(Gloves,{-5,-i*11.,1},{6,6,11},.91);
+                Pad(Gloves,{0,0,-21},{9,11,10},.42);
+                Pad(Steel,{0,0,-21},{9.6,11.6,6.7},.4);
+                for(int s:{-1,1}) Pad(Gold,{0,0,-21.+s*6.5},{9.7,11.7,.5},.42);
+                const FRotator Stitch(0,180,-i*16.);
+                Ink(FVector(664.8,P.Y,P.Z)+R.RotateVector({0,0,-18.3}),Stitch,TEXT("CLETO"),2.65,FColor(255,212,121));
+                Ink(FVector(664.8,P.Y,P.Z)+R.RotateVector({0,0,-22.6}),Stitch,TEXT("REYES"),4.65,FColor(255,250,228));
+            }
+        }
+    }
+    Jerseys.Attach(Owner,Origin,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_HeritageKit.M_HeritageKit")));
+    Gloves.Attach(Owner,Origin,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_RingHide.M_RingHide")));
     for(int k=0;k<4;k++){
         double Y=-140.+k*150.;
         Box({656,Y,-72},{70,140,36},Paint,Walnut);
@@ -364,8 +400,7 @@ void Build(AActor* Root){
         Wood.Pad({571,Y,-17},{40,55,3},0,0,.18);
         Steel.Turn({571,Y,-90},{{.01,0},{24,0},{23,3},{5,6},{4,65},{16,68},{.01,68}});
         Gold.Ring({571,Y,-86},18,1.3);
-        Jersey(Y,143,Numbers[k],Teams[k],k%2?FLinearColor(.016,.068,.14):FLinearColor(.28,.015,.024));
-        Light({550,Y,151},FLinearColor(1,.76,.54),1200,245);
+        Light({550,Y,151},FLinearColor(1,.82,.68),890,245);
     }
     TV({688,-320,177},200,112.5,Emissive,1,nullptr,-90.f);
     Ink({676,-320,107},FRotator(0,180,0),TEXT("TRACKSIDE"),9,FColor(255,214,130));

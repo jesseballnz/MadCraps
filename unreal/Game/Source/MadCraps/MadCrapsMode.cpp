@@ -228,6 +228,15 @@ void AMadCrapsHUD::Tick(float Dt)
     if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); }
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
+    static const bool Heritage=FParse::Param(FCommandLine::Get(),TEXT("HeritageReview"));
+    static int DisplayCase=0;
+    if(Heritage){
+        if(FilmClock>2 && !SportsBar::Inside()) SportsBar::Toggle();
+        if(DisplayCase<4 && FilmClock>8+DisplayCase*4.5){
+            FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Heritage%d.png"),DisplayCase),false,false); ++DisplayCase;
+        }
+        if(FilmClock>23) FPlatformMisc::RequestExit(false);
+    }
     static const bool Audit=FParse::Param(FCommandLine::Get(),TEXT("RoomAudit"));
     if(Audit){
         static double Start=FPlatformTime::Seconds(), Last=Start;
@@ -445,6 +454,11 @@ void AMadCrapsHUD::Tick(float Dt)
             else if(FilmClock>10.4f){Goal=FVector(100,-375,129);Aim=FRotator(-8,103,0);Fov=83.f;}
             else if(FilmClock<8.15f){ Goal=FVector(112,-247,99); Aim=FRotator(-8,108,0); Fov=70.f; }
             else { Goal=FVector(0,330,215); Aim=(FVector(0,545,190)-Goal).Rotation(); Fov=75.f; }
+        }else if(Heritage && SportsBar::Inside()){
+            const int Shot=FMath::Clamp(int((FilmClock-4.f)/4.5f),0,3);
+            const double Centers[]={101,-88,101,290};
+            Goal=FVector(Shot==0?212.:Shot==2?460.:410.,Centers[Shot]-1500,Shot==0?89.:132.);
+            Aim=(FVector(685,Centers[Shot]-1500,132)-Goal).Rotation(); Fov=Shot==0?74.f:Shot==2?65.f:56.f;
         }else if(SportsBar::Inside()){
             CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?58.f:78.f;
         }else if(HouseShot){
