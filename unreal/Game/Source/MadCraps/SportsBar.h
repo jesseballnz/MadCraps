@@ -14,6 +14,8 @@ void Look(float Yaw,float Pitch);
 void LookAt(float Yaw,float Pitch);
 FString Hint();
 void Channel();   // T: big screen split / TS1 / TS2
+bool Tank();                    // F: fish tank close-up
+void TankView();
 bool Darts();                   // dart mode (D in the bar)
 void DartsToggle();
 struct Visit { int Left=301, Points[3]={-1,-1,-1}, Total=0; bool Bust=false; };

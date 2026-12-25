@@ -209,7 +209,7 @@ void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
         const FLinearColor Ivory(.97,.91,.73),Gold(.86,.53,.13),Ink(.019,.009,.035);
         for(int n=0;n<Pair.Value.Num();n++){
             const float Value=Pair.Value[n];
-            const auto Color=Value>=500?FLinearColor(.33,.025,.68):Value>=100?Ink:Value>=25?FLinearColor(.012,.34,.114):Value>=10?FLinearColor(.015,.143,.63):FLinearColor(.76,.013,.027);
+            const auto Color=Value>=500?FLinearColor(.33,.025,.68):Value>=100?Ink:Value>=25?FLinearColor(.012,.34,.114):Value>=10?FLinearColor(.015,.143,.63):Value>=5?FLinearColor(.76,.013,.027):FLinearColor(.86,.85,.80);
             const FVector P(Slot.X-Slot.W*.5+3,Slot.Y+(Travel?(Pair.Key<=Z::ComeOn10?6:-6):0),.39+n*.72);
             auto Piece=[&](FVector Offset,FVector Size,FLinearColor C,bool Round=true){
                 auto* M=Part(T,P+Offset,Size,C,Round);M->ComponentTags.Add(TEXT("LiveChip"));return M;
@@ -217,7 +217,7 @@ void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
             Piece({0,0,0},{4.82,4.82,.62},Color);Piece({0,0,.30},{4.7,4.7,.08},Color);
             for(int j=0;j<8;j++){
                 const double Angle=j*45.+n*11.,A=FMath::DegreesToRadians(Angle);
-                Piece({2.095*cos(A),2.095*sin(A),0},{.62,.65,.69},j%2?Ivory:Gold,false)->SetRelativeRotation(FRotator(0,Angle,0));
+                Piece({2.095*cos(A),2.095*sin(A),0},{.62,.65,.69},Value<5?FLinearColor(.02,.12,.5):j%2?Ivory:Gold,false)->SetRelativeRotation(FRotator(0,Angle,0));
             }
             if(n+1<Pair.Value.Num())continue;
             Piece({0,0,.35},{3.45,3.45,.035},Gold);Piece({0,0,.375},{3.24,3.24,.03},Ink);Piece({0,0,.4},{2.96,2.96,.03},Ivory);
@@ -379,7 +379,6 @@ void Room(ACrapsTableActor* T,int Index)
     Shape({0,-170,-89.4},{220,70,.3},F.Trim);
     Shape({0,-170,-89.2},{160,36,.25},Motif[Index]);
     Aquarium::Populate(Index==0?T:nullptr);
-    if(Index==0) Aquarium::PopulateBar(T,FVector(-430,-1570,-35));   // school centre matches the bar tank at local (-430,448,155)
 }
 void TickLife(float Dt){
     Aquarium::Tick(Dt);
