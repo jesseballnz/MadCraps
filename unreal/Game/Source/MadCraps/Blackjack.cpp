@@ -520,8 +520,8 @@ void Act(Move M,const Io& In){
     case Move::More: case Move::Less: case Move::Clear: {
         if(!Between) return;
         if(Game.State==Phase::Settled){ NewRound(); Game.State=Phase::Betting; Game.Mine.clear(); Game.Dealer=Hand(); for(auto& S:Game.Side) S=Hand(); Game.Insurance=Game.InsurancePaid=0; }
-        const float Next=M==Move::Clear?0:M==Move::Less?FMath::Max(0.f,Stake-Unit):Stake+Unit;
-        if(Next>MaxBet) Say(TEXT("Table maximum is $500"));
+        const float Next=M==Move::Clear?0:M==Move::Less?FMath::Max(0.f,Stake-Unit):FMath::Min(float(MaxBet),Stake+Unit);
+        if(M==Move::More&&Stake>=MaxBet) Say(TEXT("Table maximum is $500"));
         else if(Next>Rack) Say(TEXT("Not enough in the rack"));
         else { Effect(Next>Stake?TEXT("chips_push"):TEXT("ui_click"),.55f); Stake=Next; }
         return;
@@ -636,7 +636,7 @@ struct Tap { FKey Key; const TCHAR* Then; int Stack; };
 void KeyCheck(const Io& In){
     auto R=[](int Rank){ return Cards::Card{Rank,1}; };
     static const Tap Taps[]={
-        {EKeys::J,TEXT("sit"),0},{EKeys::Two,TEXT("chip10"),0},{EKeys::Up,TEXT("up"),0},{EKeys::Down,TEXT("down"),0},
+        {EKeys::J,TEXT("sit"),0},{EKeys::Three,TEXT("chip10"),0},{EKeys::Up,TEXT("up"),0},{EKeys::Down,TEXT("down"),0},
         {EKeys::BackSpace,TEXT("clear"),0},{EKeys::SpaceBar,TEXT("under-min"),0},{EKeys::Right,TEXT("right"),0},{EKeys::Right,TEXT("right"),0},
         {EKeys::L,TEXT("ledger-ignored"),0},{EKeys::SpaceBar,TEXT("deal-pair"),1},{EKeys::P,TEXT("split"),0},{EKeys::H,TEXT("hit"),0},
         {EKeys::S,TEXT("stand"),0},{EKeys::D,TEXT("double"),0},{EKeys::SpaceBar,TEXT("deal-ace"),2},{EKeys::Y,TEXT("insure"),0},
@@ -708,9 +708,9 @@ bool Run(const Io& In){
     if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals)) Zoom=FMath::Min(24.f,Zoom+4);
     if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen)) Zoom=FMath::Max(-6.f,Zoom-4);
     if(Press(EKeys::Home)) Zoom=0;
-    const float Chips_[]={5,10,25,100,500};
-    const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
-    for(int I=0;I<5;++I) if(Press(Numbers[I])){ *In.Chip=Chips_[I]; Say(FString::Printf(TEXT("$%g chip"),Chips_[I]),1.4f); }
+    const float Chips_[]={1,5,10,25,100,500};
+    const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+    for(int I=0;I<6;++I) if(Press(Numbers[I])){ *In.Chip=Chips_[I]; Say(FString::Printf(TEXT("$%g chip"),Chips_[I]),1.4f); }
     if(Press(EKeys::SpaceBar)||Press(EKeys::Enter)) Act(Move::Deal,In);
     if(Press(EKeys::H)) Act(Move::Hit,In);
     if(Press(EKeys::S)) Act(Move::Stand,In);
@@ -850,7 +850,7 @@ void Draw(AHUD* Hud,UCanvas* Canvas,float Rack){
     if(Rack<MinBet && !Game.InRound() && !Busy()) Badge(W*.5,H-136*K,300,TEXT("R   fresh rack"),Gold);
     if(Keys){
         Badge(W*.5,H-42*K,1180,TEXT("Space deal   /   H hit   /   S stand   /   D double   /   P split   /   Y N insurance"),Cream,1.0f);
-        Badge(W*.5,H-14*K,1180,TEXT("1-5 chip   /   Arrows or click circle: bet   /   Backspace clear   /   Scroll zoom   /   J or Esc leave   /   F1 hide"),Cream,1.0f);
+        Badge(W*.5,H-14*K,1180,TEXT("1-6 chip   /   Arrows or click circle: bet   /   Backspace clear   /   Scroll zoom   /   J or Esc leave   /   F1 hide"),Cream,1.0f);
     }else Label(TEXT("F1  controls"),W-70*K,H-12*K,.8f,FLinearColor(.96,.89,.73,.55f));
 }
 }

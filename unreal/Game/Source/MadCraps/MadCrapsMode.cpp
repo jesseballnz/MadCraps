@@ -701,8 +701,13 @@ void AMadCrapsHUD::Tick(float Dt)
         else if(Press(EKeys::C)&&!Idle)Move=House::Call;
         else if(Press(EKeys::F)&&!Idle)Move=House::Fold;
         else if(Press(EKeys::R)&&Game.RaiseBy>0&&!Idle)Move=House::Raise;
-        if(Idle && Press(EKeys::Up))PokerUnit=FMath::Min(100,PokerUnit+5);
-        if(Idle && Press(EKeys::Down))PokerUnit=FMath::Max(5,PokerUnit-5);
+        if(Idle){
+            const int Antes[]={1,5,10,25,100,500};
+            const FKey AnteKeys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+            for(int i=0;i<6;i++)if(Press(AnteKeys[i]))PokerUnit=Antes[i];
+            if(Press(EKeys::Up))for(int i=0;i<6;i++)if(Antes[i]>PokerUnit){PokerUnit=Antes[i];break;}
+            if(Press(EKeys::Down))for(int i=5;i>=0;i--)if(Antes[i]<PokerUnit){PokerUnit=Antes[i];break;}
+        }
         const FKey Numbers[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
         if(Game.Stage==5)for(int i=0;i<5;i++)if(Press(Numbers[i]))Move=House::T0+i;
         if(Hit){
@@ -797,8 +802,11 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::Left)) AtSlots=(AtSlots+Floor::Count()-1)%Floor::Count();
         if(Press(EKeys::Right)) AtSlots=(AtSlots+1)%Floor::Count();
         if(Press(EKeys::Escape)) AtSlots=-1;
-        if(Press(EKeys::Up)) SlotLine=FMath::Min(500,SlotLine+100);
-        if(Press(EKeys::Down)) SlotLine=FMath::Max(100,SlotLine-100);
+        const int TopLine=50000/(AtSlots%2==0?Slots::Lights::Lines:1);   // cents per line for a $500 spin
+        SlotLine=FMath::Min(SlotLine,TopLine);
+        if(Press(EKeys::Up)) SlotLine=SlotLine>=500?TopLine:SlotLine+100;
+        if(Press(EKeys::Down)) SlotLine=SlotLine>500?500:FMath::Max(100,SlotLine-100);
+        if(Press(EKeys::Six)) SlotLine=TopLine;
         if(AtSlots>=0 && (Press(EKeys::SpaceBar)||Press(EKeys::Enter)||(Hit&&Floor::HitSpin(AtSlots,RayOrigin,RayDir))||(FloorTest&&(Crossed(13.1f)||Crossed(16.f)||Crossed(21.f)))||(SalonReview && Crossed(13.4f)&&Floor::HitSpin(AtSlots,Mode->TableCamera->GetActorLocation(),(FVector(-305,407,8)-Mode->TableCamera->GetActorLocation()).GetSafeNormal())))){
             FString Note;
             if(Floor::Spin(AtSlots,S.PlayerBalance,SlotLine,Note)){SlotBusy=true;Call=Note;Sfx(TEXT("slot_button"),.6f);Sfx(TEXT("reel_spin"),.7f);}
@@ -1036,7 +1044,7 @@ void AMadCrapsHUD::DrawHUD()
             Badge(W-125*K,34*K,220,FString::Printf(TEXT("Rack  $%.2f"),S.PlayerBalance),Cream);
             const FString Detail=Slot?FString::Printf(TEXT("%d lines   /   $%.2f per line"),Lines,SlotLine/100.f):House::Glass();
             Badge(W*.5,34*K,370,ResultTime>0?Call:Detail,Mint);
-            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-6: chip   /   Backspace: clear   /   Space: spin");
+            const FString Guide=Slot?TEXT("Click SPIN or Space     /     Left, right: machine     /     Up, down: stake     /     6: max $500     /     Esc: pit"):TEXT("Click: add   /   Right-click: take   /   1-6: chip   /   Backspace: clear   /   Space: spin");
             Badge(W*.5,H-52*K,790,Guide,Cream);return;
         }
         if(Elapsed<0 && Landing<=0){

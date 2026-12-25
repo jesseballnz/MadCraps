@@ -232,7 +232,7 @@ bool Spin(int Machine,float& Dollars,int LineCents,FString& Call){
     if(!Built || Machine<0 || Machine>=Machines) return false;
     auto& S=Bank[Machine];
     if(S.Spin>0){ Call=TEXT("Reels still turning"); return false; }
-    LineCents=FMath::Clamp(LineCents,100,1000);
+    LineCents=FMath::Clamp(LineCents,100,50000);
     const int Stake=LineCents*(S.Kind?1:Slots::Lights::Lines);
     const int Have=FMath::RoundToInt(Dollars*100.f);
     if(Have<Stake){ Call=TEXT("Not enough on the rack"); return false; }

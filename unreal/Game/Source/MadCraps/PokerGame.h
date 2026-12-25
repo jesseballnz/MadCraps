@@ -27,7 +27,7 @@ struct Game {
                 Message="Deal to ante";
             } else if(Input==0){
                 if(Unit<=0 || Unit>100000000 || Rack<Unit){ Message="Not enough for ante"; return; }
-                if(Stack[1]<Unit && Stack[2]<Unit && Stack[3]<Unit){ Message="No opponents at this stake"; return; }
+                for(int P=1;P<4;++P) if(Stack[P]<Unit*2) Stack[P]=Unit*4>1000?Unit*4:1000;
                 ClearTable();
                 Chip=Unit;
                 Pack.Reset();

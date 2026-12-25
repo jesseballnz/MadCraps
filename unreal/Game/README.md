@@ -32,7 +32,7 @@ Press **L** between throws for the table ledger. Left/right selects a seat; up/d
 
 From the craps floor, between throws, press **J** to sit at the blackjack table; **J** or **Esc** leaves. The bankroll and selected chip are shared with craps.
 
-- Bet with arrows or by clicking your circle (right-click takes a chip back). 1–5 pick a $5/$10/$25/$100/$500 chip, Backspace clears. Limits $5–$500.
+- Bet with arrows or by clicking your circle (right-click takes a chip back). 1–6 pick a $1/$5/$10/$25/$100/$500 chip, Backspace clears. Limits $5–$500.
 - Space/Enter deals. H hit, S stand, D double, P split, Y/N insurance. The on-screen buttons are clickable.
 - Scroll or =/- zooms, Home resets the view, F1 hides key hints, R refills an empty rack.
 - House rules: six decks, reshuffle at the 78-card cut, dealer stands on all 17s and peeks under an ace or ten, blackjack pays 3:2, insurance 2:1, double any two cards (also after a split), split to four hands, split aces take one card each, no surrender.
