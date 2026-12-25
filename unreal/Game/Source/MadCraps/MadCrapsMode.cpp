@@ -366,6 +366,14 @@ void AMadCrapsHUD::Tick(float Dt)
     if(Elapsed<0) House::Tick(Step,S.PlayerBalance,Call);
     // Ball rattle starts as the ball leaves the track, not after it has landed.
     if(SpinBefore>House::DropAt && House::SpinLeft()<=House::DropAt && House::Seat()==1) Sfx(TEXT("roulette_ball"),.7f);
+    // Must run every frame: the tables and slots return early below, and an unfed loop runs dry.
+    {
+        FString Want=TEXT("floor");
+        if(House::Seat()==0) Want=TEXT("poker");
+        else if(AtSlots>=0) Want=TEXT("slots");
+        else if(House::Seat()==1) Want=TEXT("lounge");
+        Bed(Step,Want);
+    }
     SportsBar::Tick(Step);
     {FString C; while(SportsBar::TakeCue(C)){ if(C.StartsWith(TEXT("sfx:"))) Sfx(*C.Mid(4),.9f); else Cue(C,.9f,!C.StartsWith(TEXT("guest"))); }}
     RaceFeed::Tick(Step);
@@ -820,13 +828,6 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(Press(EKeys::C)){ DealerIndex=(DealerIndex+1)%3; Greeted=true; Cue(S.CurrentPoint?FString::Printf(TEXT("point%d"),S.CurrentPoint):FString(TEXT("open")),.74f,true); }
     if(Press(EKeys::T)) Paused=!Paused;
-    {
-        FString Want=TEXT("floor");
-        if(House::Seat()==0) Want=TEXT("poker");
-        else if(AtSlots>=0) Want=TEXT("slots");
-        else if(House::Seat()==1) Want=TEXT("lounge");
-        Bed(Dt,Want);
-    }
     RoomTimer-=Dt;
     if(!Muted && RoomTimer<=0){
         Cue(FString::Printf(TEXT("room%d"),FMath::RandRange(0,2)),.95f);
