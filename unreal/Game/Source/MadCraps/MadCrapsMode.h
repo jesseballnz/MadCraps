@@ -29,6 +29,9 @@ class AMadCrapsHUD : public AHUD
 {
     GENERATED_BODY()
 public:
+    bool Walking=false;
+    FVector WalkEye=FVector(0,-250,74);
+    FRotator WalkAim=FRotator(-6,90,0);
     bool LedgerOpen=false;
     int32 LedgerSeat=0, LedgerPage=0;
     TArray<FString> LastTicket[5];

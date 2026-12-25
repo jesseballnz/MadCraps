@@ -21,6 +21,7 @@ static TWeakObjectPtr<UTextRenderComponent> WheelRead[16], CrapsRead[12];
 static TWeakObjectPtr<UStaticMeshComponent> BallMesh, SpinCell[8];
 static TWeakObjectPtr<UTextRenderComponent> SpinRead[8];
 static float RoomLife=0;
+static People::Seated WheelCast[3];
 static constexpr float EntryHold=.85f, EntryMove=1.35f;
 static float EntryTime=EntryHold+EntryMove;
 static TWeakObjectPtr<USceneComponent> WheelHead;
@@ -167,12 +168,20 @@ void Build(AActor* Root){
     auto* TableWood=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
     Box(Root,Table,{186,300,9},FLinearColor(.32,.11,.04))->SetMaterial(0,TableWood);
     Box(Root,Table+FVector(0,0,-12),{174,288,14},FLinearColor(.14,.04,.02))->SetMaterial(0,TableWood);
-    Box(Root,Table+FVector(0,4,5.3),{166,276,1.2},Baize);
+    auto* FeltBase=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_RouletteBaize.M_RouletteBaize"));
+    auto* Cushion=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
+    TMap<FColor,UMaterialInstanceDynamic*> Inks;
+    auto Fabric=[&](UStaticMeshComponent* M,FLinearColor InkColour){
+        auto& Mat=Inks.FindOrAdd(InkColour.ToFColor(false));
+        if(!Mat){Mat=UMaterialInstanceDynamic::Create(FeltBase,Root);Mat->SetVectorParameterValue(TEXT("Ink"),InkColour);}
+        M->SetMaterial(0,Mat);M->SetCastShadow(false);
+    };
+    Fabric(Box(Root,Table+FVector(0,4,5.3),{166,276,1.2},Baize),FLinearColor(.012,.265,.133));
     Box(Root,Table+FVector(0,146,8),{186,7,5},Brass);
     Box(Root,Table+FVector(0,-146,8),{186,7,5},Brass);
     Box(Root,Table+FVector(90,0,8),{7,288,5},Brass);
     Box(Root,Table+FVector(-90,0,8),{7,288,5},Brass);
-    Box(Root,Table+FVector(0,-142,11),{170,10,3},FLinearColor(.08,.025,.02));
+    Box(Root,Table+FVector(0,-142,11),{170,10,3},FLinearColor(.08,.025,.02))->SetMaterial(0,Cushion);
     for(const FVector Corner: {FVector(78,128,-30),FVector(-78,128,-30),FVector(78,-128,-30),FVector(-78,-128,-30)})
         Box(Root,Table+Corner,{7,7,46},FLinearColor(.18,.05,.02),true)->SetMaterial(0,TableWood);
     // Continuous gold keyline beneath the printed enamel fields.
@@ -183,7 +192,7 @@ void Build(AActor* Root){
     };
     auto Field=[&](float X,float Y,float W,float H,int Type,int Index,const FString& Text,float Size,FLinearColor Tint){
         Spots.Add(BetSpot{FVector(X,Y,PrintZ),W,H,Type,Index});
-        Box(Root,{X,Y,64.12},{W-.45,H-.45,.16},Tint)->SetCastShadow(false);
+        Fabric(Box(Root,{X,Y,64.12},{W-.45,H-.45,.16},Tint),Tint);
         Print(X,Y+H*.095,Text,Size,Cream);
     };
     Box(Root,{560,-77,63.98},{155,101,.12},Brass);
@@ -203,14 +212,14 @@ void Build(AActor* Root){
     const TCHAR* Words[]={TEXT("1-18"),TEXT("EVEN"),TEXT("RED"),TEXT("BLACK"),TEXT("ODD"),TEXT("19-36")};
     for(int i=0;i<6;i++) Field(505+i*22,-118,22,18,Types[i],0,Words[i],i==3?5.1f:5.8f,i==2?RedFelt:i==3?BlackFelt:Felt);
     for(int X:{488,632}){
-        Box(Root,{double(X),-110,64.11},{10.55,33.55,.14},Felt);
+        Fabric(Box(Root,{double(X),-110,64.11},{10.55,33.55,.14},Felt),Felt);
         for(int Y:{-118,-102}) Box(Root,{double(X),double(Y),64.22},{4,4,.1},Brass)->SetRelativeRotation(FRotator(0,45,0));
     }
     Print(560,-17,TEXT("A M E R I C A N    R O U L E T T E"),5.4f,Gold);
     for(int Side:{-1,1}){
         const double X=560+Side*81;
         Box(Root,{X,-31,64.05},{.65,264,.24},Brass);
-        Box(Root,{560+Side*89.,-34,68.7},{10,286,4},Cloth);
+        Box(Root,{560+Side*89.,-34,68.7},{10,286,4},Cloth)->SetMaterial(0,Cushion);
         Box(Root,{560+Side*89.,-34,70.78},{.5,280,.18},Brass);
         for(int j=-5;j<=5;j++) Box(Root,{X,-34.+j*24,64.3},{2,2,.22},Brass)->SetRelativeRotation(FRotator(0,45,0));
     }
@@ -250,10 +259,10 @@ void Build(AActor* Root){
             Check(nullptr,P+FVector(0,0,Count*.88),Denom[i%5]);
         }
     }
-    People::Spawn(Root,{672,55,5},-90,100)->SetRelativeScale3D(FVector(.86));
-    People::Spawn(Root,{446,-78,-18},90,1)->SetRelativeScale3D(FVector(.88));
-    People::Spawn(Root,{674,-145,-18},-90,2)->SetRelativeScale3D(FVector(.88));
-
+    WheelCast[0]=People::WheelGuest(Root,{678,57,4},-90,0,false);
+    WheelCast[1]=People::WheelGuest(Root,{439,-78,4},90,1,true);
+    WheelCast[2]=People::WheelGuest(Root,{681,-145,4},-90,2,true);
+    Lamp({565,-40,218},FLinearColor(.85,.89,1));
     WheelCenter=WheelAt+FVector(0,62,67);
     auto* Head=NewObject<USceneComponent>(Root);
     Head->SetupAttachment(Root->GetRootComponent());
@@ -447,6 +456,19 @@ static void TickSitters(float Dt){
 void Tick(float Dt, float& Rack, FString& Note){
     RoomLife+=Dt;
     TickSitters(Dt);
+    if(Where==1||FParse::Param(FCommandLine::Get(),TEXT("HouseReview"))){
+        for(int i=0;i<3;i++){
+            auto& R=WheelCast[i];if(!R.Head)continue;
+            const double t=RoomLife+i*2.3,reach=FMath::Max(0.,sin(t*1.17))*(Spin>0?.22:1.);
+            R.Head->SetRelativeRotation(FRotator(2*sin(t*.9),(i==1?14.:-12.)+sin(t*.75)*9,6.+3.*sin(t*1.2)));
+            for(int j=0;j<2;j++){
+                const double s=j?1.:-1.,f=j==i%2?reach:0.;
+                FVector Shoulder(s*R.W,-2,47),Elbow(s*(R.W+3),-10-8*f,19+3*f),Palm(s*14,-31-14*f,i?12.+5*f:-12.+9*f);
+                if(!i)Elbow.Z=16;
+                People::Bend(R.U[j],Shoulder,Elbow);People::Bend(R.L[j],Elbow,Palm);R.H[j]->SetRelativeLocation(Palm);
+            }
+        }
+    }
     if(Seated()) EntryTime=FMath::Min(EntryTime+Dt,EntryHold+EntryMove);
     if(Spin<=0) return;
     Spin=FMath::Max(0.f,Spin-Dt);

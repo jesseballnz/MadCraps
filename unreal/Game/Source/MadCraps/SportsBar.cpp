@@ -1,4 +1,5 @@
 #include "SportsBar.h"
+#include "MatchDart.h"
 #include "BarTV.h"
 #include "RaceFeed.h"
 #include "Components/SceneComponent.h"
@@ -15,9 +16,9 @@ namespace SportsBar {
 // A camera at the entrance looking +Y sees +X on its left. The bar is on -X so it cannot cross the screens.
 static const FVector Origin(0,-1500,0);
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
-static float Yaw=28, Pitch=6, Clock=0, BoardClock=9;
+static float Yaw=17, Pitch=6, Clock=0, BoardClock=9;
 static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],FullLabel;
-struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; };
+struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; TWeakObjectPtr<UMediaTexture> Bound; };
 static TArray<FScreen> Screens;
 static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr;
 static TArray<TWeakObjectPtr<USceneComponent>> SplitBits, FullBits;
@@ -61,11 +62,25 @@ static void Light(FVector P,FLinearColor C,float Intensity=2600,float Radius=700
 // 16:9 television. Group collects the bezel and the glass so a mode can hide both.
 static UStaticMeshComponent* TV(FVector P,float W,float H,UMaterialInterface* Emissive,int Ch,TArray<TWeakObjectPtr<USceneComponent>>* Group,float FaceYaw=0){
     const FRotator Face(0,FaceYaw,0);
-    const FVector Nudge=Face.RotateVector(FVector(0,-3.6,0));
-    auto* Bezel=Box(P,{W+8,6,H+8},FLinearColor(.012,.012,.016),nullptr,false,Face);
-    auto* S=Box(P+Nudge,{W,1.2,H},FLinearColor::Black,Emissive,false,Face);
-    if(auto* D=S->CreateDynamicMaterialInstance(0,Emissive)) Screens.Add({D,Ch});
-    if(Group){ Group->Add(Bezel); Group->Add(S); }
+    auto* Frame=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Gunmetal.M_Gunmetal"));
+    auto* Edge=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_AgedBrass.M_AgedBrass"));
+    auto* Panel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Panel.M_Panel"));
+    if(!Panel)Panel=Emissive;
+    auto Part=[&](FVector Offset,FVector Size,UMaterialInterface* Mat){
+        auto* C=Box(P+Face.RotateVector(Offset),Size,FLinearColor::Black,Mat,false,Face);
+        if(Group)Group->Add(C); return C;
+    };
+    Part({0,1,0},{W-24,10,H-16},Frame);
+    Part({0,-4,0},{W+8,4,H+8},Frame);
+    for(int i:{-1,1}){
+        Part({i*(W/2+1.6),-6.8,0},{3.2,2,H+5},Frame);
+        Part({0,-6.8,i*(H/2+1.6)},{W,2,3.2},Frame);
+        Part({0,-7.9,i*(H/2+3.)},{W+6,.45,.45},Edge);
+    }
+    Part({0,-7,-H/2-4},{W*.72,3,2.5},Frame);
+    Part({W*.32,-8.6,-H/2-4},{2,.5,.7},Emissive);
+    auto* S=Part({0,-6.25,0},{W,.4,H},Panel);
+    if(auto* D=S->CreateDynamicMaterialInstance(0,Panel)) Screens.Add({D,Ch,{}});
     return S;
 }
 // Walnut reads correctly only on panel-sized faces. A single wall-sized cube stretches the veneer across the room.
@@ -90,10 +105,10 @@ static const float BoardR=40.f;
 static bool bDarts=false; static int YouLeft=301, RicoLeft=301, Thrown=0, TurnStart=301; static float Flight=-1, Sway=0, PauseT=0;
 struct FLate{float T; FString Clip;}; static TArray<FLate> Late;
 static void Say(const TCHAR* Cat,float Delay){ Late.Add({Delay,FString::Printf(TEXT("guestdt_%s%d"),Cat,FMath::RandRange(0,3))}); }
-static float ReplayT=-1; static TArray<FString> Cues; static TWeakObjectPtr<UStaticMeshComponent> LastDart; static FVector HitW;
+static float ReplayT=-1; static TArray<FString> Cues; static TWeakObjectPtr<UProceduralMeshComponent> LastDart; static FVector HitW;
 static bool bOver=false; static FString Msg=TEXT("Space to throw"), LastRico;
-static FVector FlyFrom,FlyTo; static TWeakObjectPtr<UStaticMeshComponent> Flying,Marker;
-static TArray<TWeakObjectPtr<UStaticMeshComponent>> Stuck;
+static FVector FlyFrom,FlyTo; static TWeakObjectPtr<UProceduralMeshComponent> Flying; static TWeakObjectPtr<UStaticMeshComponent> Marker;
+static TArray<TWeakObjectPtr<UProceduralMeshComponent>> Stuck;
 static TWeakObjectPtr<UTextRenderComponent> TxtYou,TxtRico,TxtMsg;
 static const int Sector[20]={20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5};
 static int ScoreAt(float U,float V,FString& Label){
@@ -108,7 +123,7 @@ static int ScoreAt(float U,float V,FString& Label){
     Label=FString::FromInt(N); return N;
 }
 static UTexture2D* BoardTexture(){
-    const int S=512; UTexture2D* T=UTexture2D::CreateTransient(S,S,PF_B8G8R8A8);
+    FRandomStream Fibres(5103); const int S=2048; UTexture2D* T=UTexture2D::CreateTransient(S,S,PF_B8G8R8A8);
     TArray<FColor> Px; Px.SetNumUninitialized(S*S);
     for(int y=0;y<S;y++) for(int x=0;x<S;x++){
         const float U=-((x+.5f)/S*2-1), V=-(1-(y+.5f)/S*2), R=FMath::Sqrt(U*U+V*V);
@@ -121,10 +136,12 @@ static UTexture2D* BoardTexture(){
             else C=Odd?FColor(228,208,160):FColor(18,16,16);
             if(R<.094f) C=FColor(24,130,62);
             if(R<.037f) C=FColor(200,30,34);
-            if(R>.094f&&(Fr<.35f||Fr>17.65f)) C=FColor(170,170,175);
+            if(R>.094f&&(Fr<.12f||Fr>17.88f)) C=FColor(170,170,175);
             if(FMath::Abs(R-.953f)<.006f||FMath::Abs(R-.629f)<.006f||FMath::Abs(R-.582f)<.006f||FMath::Abs(R-.094f)<.006f||FMath::Abs(R-.037f)<.004f) C=FColor(170,170,175);
         }else if(R<1.15f) C=FColor(12,9,8,255);
-        Px[y*S+x]=C;
+        const int Grain=Fibres.RandRange(-25,18)+((x*3+y)%7<2?6:-2);
+        auto Dye=[&](int v){return uint8(FMath::Clamp(v+Grain,3,248));};
+        Px[y*S+x]=FColor(Dye(C.R),Dye(C.G),Dye(C.B));
     }
     void* D=T->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE); FMemory::Memcpy(D,Px.GetData(),Px.Num()*4);
     T->GetPlatformData()->Mips[0].BulkData.Unlock(); T->UpdateResource(); return T;
@@ -140,7 +157,19 @@ static void BuildDarts(UMaterialInterface* Emissive,UMaterialInterface* Walnut){
     B->RegisterComponent();
     for(int k=0;k<20;k++){ const float A=FMath::DegreesToRadians(k*18.f);
         Ink(BoardC+FVector(10,-FMath::Sin(A)*BoardR*1.13f,FMath::Cos(A)*BoardR*1.13f),FRotator(0,0,0),FString::FromInt(Sector[k]),5.5f,FColor(240,240,240)); }
+    Lounge::Surface Wire;
+    for(double f:{.037,.094,.582,.629,.953,1.}){
+        Wire.Grid(128,6,[&](double u,double v){double R=BoardR*f+.078*cos(2*PI*v);
+            return BoardC+FVector(8.1+.078*sin(2*PI*v),R*cos(2*PI*u),R*sin(2*PI*u));});
+    }
+    for(int i=0;i<20;i++){
+        double a=FMath::DegreesToRadians(9.+18*i);
+        Wire.Grid(6,1,[&](double u,double v){double r=BoardR*(.094+.906*v),w=.066*cos(2*PI*u);
+            return BoardC+FVector(8.095+.066*sin(2*PI*u),r*sin(a)+w*cos(a),r*cos(a)-w*sin(a));});
+    }
+    Wire.Attach(Owner,Origin,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_SatinSteel.M_SatinSteel")));
     Light(BoardC+FVector(80,0,30),FLinearColor(1,.95,.85),1400,240);
+    Light(BoardC+FVector(38,-58,32),FLinearColor(1,.88,.76),250,126);
     const FVector Chalk=BoardC+FVector(0,-150,0);
     Box(Chalk+FVector(-4,0,0),{8,16,108},FLinearColor(.12,.07,.03),Walnut);
     Box(Chalk+FVector(2,0,0),{3,104,92},FLinearColor(.02,.035,.03));
@@ -174,28 +203,42 @@ void Build(AActor* Root){
     if(bBuilt||!Root) return; bBuilt=true; Owner=Root;
     UMaterialInterface* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
     UMaterialInterface* Leather=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
-    UMaterialInterface* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"));
+    UMaterialInterface* Cloth=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_ClubWeave.M_ClubWeave"));
     UMaterialInterface* Emissive=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
     UMaterialInterface* Shape=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     const FLinearColor Paint(.055,.032,.024), Brass(.78,.58,.2), Carpet(.09,.012,.02);
-    // A finish the ray tracer can actually see. BasicShapeMaterial takes Roughness, Metallic and Specular.
-    auto Finish=[&](UStaticMeshComponent* M,float Rough,float Metal,float Spec=0.5f){
-        if(!M||!Shape) return;
-        if(auto* D=M->CreateDynamicMaterialInstance(0,Shape)){
-            D->SetScalarParameterValue(TEXT("Roughness"),Rough);
-            D->SetScalarParameterValue(TEXT("Metallic"),Metal);
-            D->SetScalarParameterValue(TEXT("Specular"),Spec);
-        }
-    };
-    // Shell. Painted walls, walnut only on panel-sized faces, carpet repeat 22 cm not 1 m.
-    Box({0,0,-96},{1440,960,12},Carpet,Cloth);   // the craps cloth, not a flat red slab
-    for(int k=-32;k<=32;k++) Box({k*22.f,0,-89.55f},{8,940,.3},FLinearColor(.14,.02,.03));
-    for(int k=-21;k<=21;k++) Box({0,k*22.f,-89.4f},{1420,8,.3},FLinearColor(.055,.008,.014));
-    Box({0,472,110},{1440,16,400},Paint);
+    auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_AgedBrass.M_AgedBrass"));
+    auto* Dark=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Gunmetal.M_Gunmetal"));
+    Lounge::Surface Hide,Gold,Steel,Wood;
+    auto Finish=[&](UStaticMeshComponent* M,float,float,float){if(M&&Metal) M->SetMaterial(0,Metal);};
+    Box({0,0,-96},{1440,960,12},Carpet,Cloth);
+    // North door centred at world X=330 opens into the pit, whose floor stops at Y=-900.
+    Box({-240,472,110},{960,16,400},Paint);
+    Box({570,472,110},{300,16,400},Paint);
+    Box({330,472,225},{180,16,170},Paint);
+    Box({330,534,-96},{184,132,12},Paint,Cloth);
+    Box({330,773,150},{200,606,20},Paint,Walnut);
+    Box({0,1130,305},{1440,140,10},Paint);
+    for(int i:{-1,1}){
+        Box({330+i*96.,772,25},{12,604,230},Paint,Walnut);
+        Box({330+i*89.,772,14},{3,603,4},Brass,Metal);
+        Box({330+i*90.,463,25},{9,10,230},Brass,Metal);
+        Box({330+i*90.,1066,25},{9,10,230},Brass,Metal);
+        Box({i*714.,1130,105},{12,140,390},Paint);
+    }
+    Box({-240,1070,105},{960,12,390},Paint);
+    Box({570,1070,105},{300,12,390},Paint);
+    Box({330,1070,220},{180,12,160},Paint);
+    for(int j=0;j<3;j++){
+        Box({330,560.+j*210,138},{28,28,2},Paint,Emissive,true);
+        Light({330,560.+j*210,113},FLinearColor(1,.7,.44),680,250);
+    }
+    Ink({330,1080,170},FRotator(0,90,0),TEXT("SPORTS BAR"),17,FColor(255,207,125));
+    Ink({330,457,169},FRotator(0,-90,0),TEXT("CASINO"),18,FColor(255,207,125));
     Box({-712,0,110},{16,960,400},Paint);
     Box({712,0,110},{16,960,400},Paint);
     Box({0,-472,110},{1440,16,400},Paint);
-    Box({0,-470,-20},{150,8,230},FLinearColor(.02,.012,.01));          // doorway, 150 x 220
+
     Box({0,0,316},{1440,960,12},FLinearColor(.03,.02,.018));
     Box({0,430,286},{1440,100,48},FLinearColor(.025,.016,.014));       // soffit over the video wall
     Wainscot(-704,-420,440,true,Walnut,-120,400);   // open behind the bar shelves
@@ -204,7 +247,7 @@ void Build(AActor* Root){
     for(int k=0;k<3;k++) Box({704,-430+k*130.f,-28},{6,100,100},FLinearColor(.04,.025,.015),Walnut);   // low panels, clear of the booth backs
     Finish(Box({-704,0,12},{4,860,3},Brass),0.22f,1.f,0.8f);
     Finish(Box({704,0,12},{4,860,3},Brass),0.22f,1.f,0.8f);
-    Ink({0,-458,130},FRotator(0,90,0),TEXT("THE CASINO"),12,FColor(255,210,120));
+    Ink({0,-458,130},FRotator(0,90,0),TEXT("OVERTIME   /   EST. 2026"),12,FColor(255,210,120));
     // Video wall. Every picture is 16:9. The pair is 32:9. Single mode is one 16:9 in the same frame, not a stretched portrait.
     const float SW=208.f, SH=117.f;   // 208/117 = 1.778
     Box({20,466,178},{456,8,146},FLinearColor(.01,.01,.012));
@@ -221,11 +264,11 @@ void Build(AActor* Root){
     for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(false);
     auto* PlateF=Box({20,452,108},{52,2,14},FLinearColor(.01,.01,.012)); PlateF->SetVisibility(false); FullBits.Add(PlateF);
     FullLabel=Ink({20,448,108},FRotator(0,-90,0),TEXT("TS1"),8,FColor(255,214,130)); FullLabel->SetVisibility(false); FullBits.Add(FullLabel);
-    Ink({20,376,286},FRotator(0,-90,0),TEXT("SPORTS BAR"),20,FColor(255,78,128));   // on the soffit, clear of the pictures
+    Ink({20,376,286},FRotator(0,-90,0),TEXT("OVERTIME   /   SPORTS CLUB"),17,FColor(255,78,128));   // on the soffit, clear of the pictures
     Box({20,384,286},{240,4,28},FLinearColor(.03,.01,.02));
     // Race board under the pictures. Text sits in front of the panel (Y 448 vs panel face 453) or the panel hides it.
-    Box({20,456,52},{440,6,78},FLinearColor(.012,.02,.028));
-    Box({20,460,52},{452,4,86},Brass);
+    Box({20,456,34},{440,6,114},FLinearColor(.012,.02,.028));
+    Box({20,460,34},{452,4,122},Brass,Metal);
     // Same facing as the TS1 and TS2 plates, which read correctly from the entrance.
     Head=Ink({20,448,78},FRotator(0,-90,0),TEXT("BETMAN TV"),16,FColor(255,210,120));
     Sub=Ink({20,448,56},FRotator(0,-90,0),TEXT("Race information loading"),11,FColor(240,240,240));
@@ -246,67 +289,96 @@ void Build(AActor* Root){
         auto* EndR=Box({CX+156,CY,CZ},{8,40,140},FLinearColor(.02,.12,.18));
         if(auto* D=EndR->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),FLinearColor(.02,.12,.18)); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
         Box({CX,CY,CZ-64},{300,36,8},FLinearColor(.72,.62,.4));
-        Box({CX-100,CY,CZ-50},{40,24,20},FLinearColor(.16,.14,.12));
-        Box({CX+80,CY+2,CZ-48},{48,26,24},FLinearColor(.14,.12,.11));
+        Steel.Pad({CX-100,CY,CZ-55},{22,11,11});
+        Steel.Pad({CX+80,CY+2,CZ-54},{25,12,14});
         const FLinearColor Cor[4]={FLinearColor(.85,.28,.22),FLinearColor(.9,.5,.18),FLinearColor(.55,.22,.62),FLinearColor(.2,.55,.42)};
         for(int k=0;k<6;k++){
             const float X=CX-110+k*42.f, H=16.f+(k%3)*7.f;
-            Box({X,CY,CZ-60+H*.5f},{6,6,H},Cor[k%4],nullptr,true);
+            for(int j=-2;j<=2;j++){
+                const double L=H*(1.-.11*FMath::Abs(j));
+                auto* Branch=Box({X+4*j,CY-8+abs(j),CZ-60+L*.46},{3,3,L},Cor[k%4],nullptr,true,FRotator(-j*13.,0,0));
+                Branch->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+            }
         }
         Box({CX,CY,CZ+66},{308,40,3},FLinearColor(.08,.16,.24),Emissive);
-        Light({CX,CY-30,CZ+10},FLinearColor(.45,.7,.95),700,240);
+        Light({CX,CY-30,CZ+10},FLinearColor(.45,.7,.95),330,240);
     }
     // Bar: 107 cm to the top, 62 cm deep, stools at 76 cm. It sits on the side wall, out of the screen sightline.
     Box({-630,160,-39},{62,500,102},Paint,Walnut);
     Box({-630,160,14.5},{76,516,5},Paint,Walnut);
     Box({-596,160,16},{8,500,4},FLinearColor(.16,.04,.03),Leather);
     Finish(Box({-592,160,-68},{5,490,4},Brass),0.2f,1.f,0.85f);
-    for(int k=0;k<7;k++){
-        const float Y=-40.f+k*62.f;
-        Finish(Box({-575,Y,-55.5},{9,9,69},Brass,nullptr,true),0.25f,1.f,0.8f);
-        Finish(Box({-575,Y,-70},{28,28,2},Brass,nullptr,true),0.25f,1.f,0.8f);
-        Box({-575,Y,-17.5},{36,36,7},FLinearColor(.18,.045,.03),Leather,true);
-        Finish(Box({-575,Y,-12},{30,30,2},Brass,nullptr,true),0.25f,1.f,0.8f);
-    }
+    for(int k=0;k<7;k++) Lounge::Stool({-549,-38.+k*65,-90},Hide,Gold,Steel);
+    for(int k=0;k<8;k++)Box({-598,-57.+k*62,-38},{4,57,84},Paint,Walnut);
+    Box({-594,160,10},{3,505,2},Brass,Metal);
     for(int s=0;s<2;s++){
         const float Z=s?92.f:48.f;
         Box({-700,160,Z},{16,420,4},Paint,Walnut);
         const FLinearColor Bottle[4]={FLinearColor(.62,.38,.08),FLinearColor(.08,.32,.14),FLinearColor(.55,.08,.1),FLinearColor(.75,.7,.55)};
         for(int k=0;k<12;k++){
-            const FVector B(-692,160-190+k*34.f,Z+16);
+            const FVector B(-692,160-190+k*34.f,Z+14);
+            Gold.Turn(B,{{1.3,18},{1.7,18},{1.7,21},{.01,21}},12);
+            Box(B+FVector(0,0,-1),{6.8,6.8,8},k%2?FLinearColor(.44,.32,.16):FLinearColor(.022,.025,.03),nullptr,true);
             auto* Body=Box(B,{6.5,6.5,24},Bottle[k%4],nullptr,true);
             if(auto* D=Body->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),Bottle[k%4]); D->SetScalarParameterValue(TEXT("Roughness"),0.18f); D->SetScalarParameterValue(TEXT("Specular"),0.8f); }
-            auto* Neck=Box(B+FVector(0,0,16),{2.4,2.4,8},Bottle[k%4],nullptr,true);
+            auto* Neck=Box(B+FVector(0,0,16),{2.4,2.4,9},Bottle[k%4],nullptr,true);
             if(auto* D=Neck->CreateDynamicMaterialInstance(0,Shape)){ D->SetVectorParameterValue(TEXT("Color"),Bottle[k%4]); D->SetScalarParameterValue(TEXT("Roughness"),0.3f); }
         }
     }
     Box({-698,160,158},{6,260,28},FLinearColor(.05,.01,.02));                 // between the bottles and the lights
-    Ink({-692,160,158},FRotator(0,0,0),TEXT("SPORTS BAR"),16,FColor(255,70,120));
-    Light({-640,160,250},FLinearColor(1,.55,.4),2400,420);
+    Ink({-692,160,158},FRotator(0,0,0),TEXT("HOME   /   AWAY"),14,FColor(255,70,120));
+    Light({-640,160,250},FLinearColor(1,.55,.4),900,380);
     for(int i=0;i<4;i++){
         const float Y=-10.f+i*110.f;
         Finish(Box({-610,Y,268},{2.2,2.2,64},Brass,nullptr,true),0.2f,1.f,0.85f);
+        Steel.Turn({-610,Y,234},{{.1,0},{21,0},{21,2},{9,13},{5,16},{4,21},{.1,21}});
+        Gold.Ring({-610,Y,235},21,1);
         Box({-610,Y,234},{24,24,3},FLinearColor(1,.82,.5),Emissive,true);
-        Light({-610,Y,200},FLinearColor(1,.82,.62),2200,340);
+        Light({-610,Y,200},FLinearColor(1,.82,.62),1050,300);
     }
-    // Booths. Seat top 46 cm, table top 76 cm, back 110 cm. Not crates.
+    // Framed local club jerseys, facing -X above the booth backs.
+    auto Jersey=[&](double Y,double Z,int Number,const TCHAR* Team,FLinearColor Colour){
+        const FRotator R(0,180,0);
+        Box({698,Y,Z},{9,104,124},Paint,Walnut);
+        Box({693,Y,Z},{2,97,117},Brass,Metal);
+        Box({691,Y,Z},{2,94,114},Paint,Dark);
+        Box({687,Y,Z},{4,49,83},Colour);
+        for(int i:{-1,1}){
+            Box({687,Y+i*31,Z+25},{4,22,30},Colour,nullptr,false,FRotator(0,0,-i*24));
+            Box({684,Y+i*34,Z+17},{2,21,4},FLinearColor(.76,.62,.4),nullptr,false,FRotator(0,0,-i*24));
+        }
+        Box({684,Y,Z-33},{2,49,4},FLinearColor(.76,.62,.4));
+        Box({684,Y,Z+41},{2,18,8},Paint,Dark);
+        Ink({681,Y,Z+22},R,Team,8,FColor(255,236,198));
+        Ink({681,Y,Z-5},R,FString::Printf(TEXT("%02d"),Number),32,FColor(255,244,220));
+    };
+    const TCHAR* Teams[]={TEXT("ACES"),TEXT("KINGS"),TEXT("JETS"),TEXT("WOLVES")};
+    const int Numbers[]={7,23,11,84};
     for(int k=0;k<4;k++){
-        const float Y=-140.f+k*150.f;
-        Box({668,Y,-8},{10,132,150},FLinearColor(.15,.035,.03),Leather);
-        Box({646,Y,-62},{36,128,12},FLinearColor(.16,.04,.03),Leather);
-        Box({600,Y,-48},{64,64,8},Paint,Walnut);
-        Finish(Box({600,Y,-69},{6,6,42},Brass,nullptr,true),0.25f,1.f,0.8f);
+        double Y=-140.+k*150.;
+        Box({656,Y,-72},{70,140,36},Paint,Walnut);
+        Box({687,Y,-14},{13,143,124},Paint,Walnut);
+        Hide.Pad({647,Y,-50},{30,69,6.5});
+        for(int i=-4;i<=4;i++)Hide.Pad({673,Y+i*15.,-2},{10,8.2,44},0,4);
+        Gold.Pad({680,Y,44},{4,71,1.6});
+        Wood.Pad({571,Y,-17},{40,55,3},0,0,.18);
+        Steel.Turn({571,Y,-90},{{.01,0},{24,0},{23,3},{5,6},{4,65},{16,68},{.01,68}});
+        Gold.Ring({571,Y,-86},18,1.3);
+        Jersey(Y,143,Numbers[k],Teams[k],k%2?FLinearColor(.016,.068,.14):FLinearColor(.28,.015,.024));
+        Light({550,Y,151},FLinearColor(1,.76,.54),1200,245);
     }
-    TV({688,-300,200},200,112,Emissive,1,nullptr,90.f);   // 16:9, bottom 234 cm above the floor, clear of the booths
-    Box({682,-300,140},{214,4,8},Brass,nullptr,false,FRotator(0,90,0));
-    Ink({676,-300,140},FRotator(0,180,0),TEXT("TRACKSIDE"),7,FColor(255,214,130));
-    // Two high-tops so the floor is a room, not a void. Top at 107 cm.
+    TV({688,-320,177},200,112.5,Emissive,1,nullptr,-90.f);
+    Ink({676,-320,107},FRotator(0,180,0),TEXT("TRACKSIDE"),9,FColor(255,214,130));
     for(int k=0;k<2;k++){
-        const float Y=20.f+k*170.f;
-        Finish(Box({210,Y,-20},{8,8,140},Brass,nullptr,true),0.22f,1.f,0.85f);
-        Box({210,Y,15},{68,68,4},Paint,Walnut);
-        Finish(Box({210,Y,-68},{36,36,2},Brass,nullptr,true),0.22f,1.f,0.85f);
+        const double Y=20.+k*180.;
+        Steel.Turn({320,Y,-90},{{.01,0},{25,0},{24,3},{6,6},{5,94},{28,101},{.01,101}});
+        Wood.Turn({320,Y,0},{{.01,11},{39,11},{41,13},{41,16},{39,17},{.01,17}},48);
+        Gold.Ring({320,Y,13},41,.8);
+        for(int i:{-1,1})Lounge::Stool({320,Y+i*63,-90},Hide,Gold,Steel);
     }
+    Hide.Attach(Owner,Origin,Leather); Gold.Attach(Owner,Origin,Metal);
+    Steel.Attach(Owner,Origin,Dark); Wood.Attach(Owner,Origin,Walnut);
+    Light({330,-12,142},FLinearColor(1,.73,.5),2300,480);
     Light({20,200,250},FLinearColor(1,.86,.68),5200,900);
     Light({-200,0,260},FLinearColor(.72,.8,1),1800,640);
     Light({400,300,250},FLinearColor(1,.74,.5),1600,560);
@@ -314,7 +386,7 @@ void Build(AActor* Root){
     BuildDarts(Emissive,Walnut);
 }
 bool Inside(){ return bInside; }
-void Toggle(){ bDarts=false; bInside=!bInside; if(bInside){ Yaw=28; Pitch=6; } }
+void Toggle(){ bDarts=false; bInside=!bInside; if(bInside){ Yaw=17; Pitch=6; } }
 void Leave(){ bInside=false; bDarts=false; }
 bool Darts(){ return bDarts; }
 void DartsToggle(){ bDarts=!bDarts; if(bDarts&&(bOver||Thrown==0)) NewMatch(); if(Marker.IsValid()) Marker->SetVisibility(bDarts); Refresh(); }
@@ -325,16 +397,16 @@ void Throw(){
     if(!bDarts||Flight>=0||PauseT>0||ReplayT>=0) return;
     if(bOver){ NewMatch(); Refresh(); return; }
     Hit=FVector(0,FMath::Sin(Clock*1.7f)*30.f+Gauss(2.2f),FMath::Sin(Clock*2.3f+1.f)*24.f+Gauss(2.2f));
-    FlyFrom=Origin+BoardC+FVector(230,0,-48); FlyTo=Origin+BoardC+FVector(12,Hit.Y,Hit.Z); Flight=0;
-    auto* D=Box({0,0,0},{16,1.4,1.4},FLinearColor(.75,.75,.8)); Flying=D; Stuck.Add(D);
+    FlyFrom=Origin+BoardC+FVector(230,0,-48); FlyTo=Origin+BoardC+FVector(7.3,Hit.Y,Hit.Z); Flight=0;
+    auto* D=MatchDart::Make(Owner,Thrown%2==0); MatchDart::Pose(D,FlyFrom,0); Flying=D; Stuck.Add(D);
 }
 FVector Eye(){
-    if(bDarts&&ReplayT>=0) return HitW+FVector(70,-85,8);
+    if(bDarts&&ReplayT>=0) return HitW+FVector(33,-42,10);
     if(bDarts) return Origin+BoardC+FVector(230,0,-18);
     return Origin+FVector(20,-210,68);
 }
 FVector Aim(){
-    if(bDarts&&ReplayT>=0) return HitW+FVector(-30,0,0);
+    if(bDarts&&ReplayT>=0) return HitW+FVector(7,0,3);
     if(bDarts) return Origin+BoardC;
     return Eye()+FRotator(Pitch,Yaw+90,0).Vector()*520.f;
 }
@@ -350,7 +422,7 @@ void Channel(){
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
     BarTV::Hear(BigMode==2?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("Esc  back to floor   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("Space  throw (stop the red dot)   /   D  back to bar   /   B  leave bar   /   301 double-out not required   /   M  sound"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
@@ -361,18 +433,18 @@ void Tick(float Dt){
         if(PauseT>0){ PauseT-=Dt; if(PauseT<=0&&!bOver){ RicoTurn(); if(bOver) Cues.Add(TEXT("dt_ricowin")); else Msg=TEXT("Your turn"); Thrown=0; TurnStart=YouLeft; Refresh(); } }
         if(ReplayT>=0){
             ReplayT+=Dt; const float T=FMath::Clamp(ReplayT/.55f,0.f,1.f);
-            if(LastDart.IsValid()){ FVector P=FMath::Lerp(FlyFrom,FlyTo,T); P.Z+=FMath::Sin(T*PI)*14.f; if(T>=1.f) P=FlyTo-FVector(2,0,0); LastDart->SetRelativeLocation(P); }
+            if(LastDart.IsValid()){ FVector P=FMath::Lerp(FlyFrom,FlyTo,T); P.Z+=FMath::Sin(T*PI)*14.f; MatchDart::Pose(LastDart.Get(),P,T); }
             if(ReplayT>1.7f){ ReplayT=-1; if(Thrown>=3&&!bOver){ PauseT=1.6f; LastRico=TEXT("Rico steps up"); Cues.Add(TEXT("dt_rico")); Say(TEXT("rico"),2.2f); } }
         }
         if(Flight>=0){
             Flight+=Dt/.35f;
             if(Flying.IsValid()){
                 const float T=FMath::Min(Flight,1.f); FVector P=FMath::Lerp(FlyFrom,FlyTo,T); P.Z+=FMath::Sin(T*PI)*14.f;
-                Flying->SetRelativeLocation(P);
+                MatchDart::Pose(Flying.Get(),P,T);
             }
             if(Flight>=1.f){
                 Flight=-1; FString L; const int Pts=ScoreAt(-Hit.Y,Hit.Z,L); Thrown++;
-                if(Flying.IsValid()){ Flying->SetRelativeLocation(FlyTo-FVector(2,0,0)); LastDart=Flying; }
+                if(Flying.IsValid()){ MatchDart::Pose(Flying.Get(),FlyTo,1.); LastDart=Flying; }
                 Cues.Add(TEXT("sfx:knock"));
                 const int After=YouLeft-Pts; bool Bust=false;
                 if(After<0||After==1){ Bust=true; YouLeft=TurnStart; Msg=FString::Printf(TEXT("%s: BUST"),*L); Thrown=3; Cues.Add(TEXT("dt_bust")); }
@@ -389,13 +461,13 @@ void Tick(float Dt){
         }
     }
     BarTV::Tick(Dt);
-    for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch)) S.M->SetTextureParameterValue(TEXT("Texture"),Tex);
+    for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
     if(BoardClock>=1.f){
         BoardClock=0;
         const auto& B=RaceFeed::Board();
         auto Set=[](TWeakObjectPtr<UTextRenderComponent>& C,const FString& T){ if(C.IsValid()) C->SetText(FText::FromString(T)); };
         if(!B.bValid){
-            Set(Sub,B.Message); Set(Cond,TEXT("")); Set(StartT,TEXT(""));
+            Set(Head,TEXT("BETMAN TV")); Set(Sub,B.Message); Set(Cond,TEXT("")); Set(StartT,TEXT(""));
             for(auto& R:Runners) Set(R,TEXT(""));
         }else{
             Set(Head,FString::Printf(TEXT("BETMAN TV   %s"),*B.Heading)); Set(Sub,B.Description);
