@@ -1,6 +1,8 @@
 #include "SportsBar.h"
 #include "MatchDart.h"
 #include "BarTV.h"
+#include "AppScreen.h"
+#include "Engine/Texture2D.h"
 #include "RaceFeed.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -19,7 +21,7 @@ static const FVector Origin(0,-1500,0);
 static bool bInside=false; static bool bBuilt=false; static bool bStreamOpen=false;
 static float Yaw=17, Pitch=6, Clock=0, BoardClock=9;
 static TWeakObjectPtr<UTextRenderComponent> Head,Sub,Cond,StartT,Runners[6],FullLabel;
-struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; TWeakObjectPtr<UMediaTexture> Bound; };
+struct FScreen{ TWeakObjectPtr<UMaterialInstanceDynamic> M; int Ch; TWeakObjectPtr<UTexture> Bound; };
 static TArray<FScreen> Screens;
 static TArray<TWeakObjectPtr<UStaticMeshComponent>> SplitScr;
 static TArray<TWeakObjectPtr<USceneComponent>> SplitBits, FullBits;
@@ -296,6 +298,7 @@ void Build(AActor* Root){
     StartT=Ink({20,448,26},FRotator(0,-90,0),TEXT(""),9,FColor(160,255,170));
     for(int i=0;i<6;i++) Runners[i]=Ink({i<3?-150:150,448,12-(i%3)*12.f},FRotator(0,-90,0),TEXT(""),8,FColor(235,235,235));
     BarTV::Start(Owner,1); BarTV::Start(Owner,2); bStreamOpen=true;
+    AppScreen::Start(); BigMode=AppScreen::Available()?3:0; Channel();   // open on the BETMAN TV app where it is installed
     // Feature tank on the back wall: walnut cabinet and hood around the living reef.
     {
         const float CX=-430, CY=448, CZ=155;
@@ -473,16 +476,18 @@ void LookAt(float Y,float P){ Yaw=Y; Pitch=P; }
 bool Tank(){return bTank&&!bDarts;}
 void TankView(){ if(!bDarts) bTank=!bTank; }
 void Channel(){
-    BigMode=(BigMode+1)%3; const bool Split=BigMode==0;
+    // 0 BETMAN TV app, 1 split TS1/TS2, 2 TS1, 3 TS2
+    BigMode=(BigMode+1)%4; if(!BigMode&&!AppScreen::Available()) BigMode=1;
+    const bool Split=BigMode==1;
     if(FullScr.IsValid()) FullScr->SetVisibility(!Split);
     for(auto& W:SplitScr) if(W.IsValid()) W->SetVisibility(Split);
     for(auto& W:SplitBits) if(W.IsValid()) W->SetVisibility(Split);
     for(auto& W:FullBits) if(W.IsValid()) W->SetVisibility(!Split);
-    if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==2?2:1;
-    if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
-    BarTV::Hear(BigMode==2?2:1);
+    if(Screens.IsValidIndex(FullIdx)) Screens[FullIdx].Ch=BigMode==0?0:BigMode==3?2:1;
+    if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==0?TEXT("BETMAN TV"):BigMode==3?TEXT("TS2"):TEXT("TS1")));
+    BarTV::Hear(BigMode==0?0:BigMode==3?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
@@ -535,8 +540,8 @@ void Tick(float Dt){
             }
         }
     }
-    BarTV::Tick(Dt);
-    for(auto& S:Screens) if(S.M.IsValid()) if(UMediaTexture* Tex=BarTV::Texture(S.Ch); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
+    BarTV::Tick(Dt); AppScreen::Tick(Dt); AppScreen::Sound(bInside&&BigMode==0);
+    for(auto& S:Screens) if(S.M.IsValid()) if(UTexture* Tex=S.Ch?static_cast<UTexture*>(BarTV::Texture(S.Ch)):static_cast<UTexture*>(AppScreen::Texture()); Tex && S.Bound.Get()!=Tex){ S.M->SetTextureParameterValue(TEXT("Texture"),Tex); S.Bound=Tex; }
     if(BoardClock>=1.f){
         BoardClock=0;
         const auto& B=RaceFeed::Board();
