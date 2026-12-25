@@ -213,6 +213,9 @@ void StartDarts(bool Local){
     Flight=ReplayT=-1; PauseT=0; bOver=false; Late.Reset(); Cues.Reset();
     Card=Scorecard{}; Card.Local=Local; BeginVisit();
 }
+// The dot sweeps past the double ring on both axes; timing the throw is the skill.
+static FVector2D Sweep(){ return FVector2D(FMath::Sin(Clock*4.6f),FMath::Sin(Clock*6.1f+1.f))*19.5f; }
+static FVector2D Shown;   // where the dot was on the frame the player reacted to
 static float Gauss(float Sd){ float S=0; for(int i=0;i<6;i++) S+=FMath::FRandRange(-1.f,1.f); return S*Sd*.55f; }
 void Build(AActor* Root){
     if(bBuilt||!Root) return; bBuilt=true; Owner=Root;
@@ -457,7 +460,9 @@ static void Release(bool Computer){
             R=Left>20 && Left%2==0?16.5:13.;
         }
         Hit=FVector(0,-R*sin(A)+Gauss(2.45f),R*cos(A)+Gauss(2.45f));
-    }else Hit=FVector(0,FMath::Sin(Clock*1.7f)*30.f*AimScale+Gauss(2.2f*AimScale),FMath::Sin(Clock*2.3f+1.f)*24.f*AimScale+Gauss(2.2f*AimScale));
+    }else{
+        Hit=FVector(0,Shown.X+Gauss(.3f),Shown.Y+Gauss(.3f));
+    }
     FlyFrom=Origin+BoardC+FVector(230,0,-48); FlyTo=Origin+BoardC+FVector(7.3,Hit.Y,Hit.Z); Flight=0;
     auto* D=MatchDart::Make(Owner,Thrown%2==0); MatchDart::Pose(D,FlyFrom,0); Flying=D; Stuck.Add(D);
 }
@@ -484,13 +489,15 @@ void Channel(){
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==2?TEXT("TS2"):TEXT("TS1")));
     BarTV::Hear(BigMode==2?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   T  big screen: split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
     Clock+=Dt; BoardClock+=Dt;
     for(int i=Late.Num()-1;i>=0;i--){ Late[i].T-=Dt; if(Late[i].T<=0){ Cues.Add(Late[i].Clip); Late.RemoveAt(i); } }
     if(bDarts){
-        if(Marker.IsValid()&&ReplayT<0){ Marker->SetRelativeLocation(Origin+BoardC+FVector(8.52,FMath::Sin(Clock*1.7f)*30.f*AimScale,FMath::Sin(Clock*2.3f+1.f)*24.f*AimScale)); Marker->SetVisibility(Flight<0&&PauseT<=0&&!bOver&&!Bot()); }
+        if(Marker.IsValid()&&ReplayT<0){
+            static FVector2D Next; Shown=Next; Next=Sweep();
+            Marker->SetRelativeLocation(Origin+BoardC+FVector(8.52,Next.X,Next.Y)); Marker->SetVisibility(Flight<0&&PauseT<=0&&!bOver&&!Bot()); }
         if(ReplayT>=0&&Marker.IsValid()) Marker->SetVisibility(false);
         if(PauseT>0){
             PauseT-=Dt;

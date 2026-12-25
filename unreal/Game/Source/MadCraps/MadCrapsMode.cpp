@@ -127,13 +127,22 @@ void AMadCrapsHUD::Cue(FString Name,float Level,bool Dealer)
     Wave->SetSampleRate(24000); Wave->NumChannels=1; Wave->Duration=Data.Num()/48000.f;
     Wave->QueueAudio(Data.GetData(),Data.Num());
     UAudioComponent* Audio=nullptr;
-    if(Name.StartsWith(TEXT("roll")) || Name==TEXT("chip") || Name==TEXT("pay")){
+    if(Name.StartsWith(TEXT("roll")) || Name.StartsWith(TEXT("chip")) || Name==TEXT("pay")){
         FVector Source(0,12,6);
-        if(Name==TEXT("chip") && Pit::Layout().IsValidIndex(Hover)){
+        if(Name.StartsWith(TEXT("chip")) && Pit::Layout().IsValidIndex(Hover)){
             const auto& Spot=Pit::Layout()[Hover]; Source=FVector(Spot.X,Spot.Y,4);
         }
         Audio=UGameplayStatics::SpawnSoundAtLocation(this,Wave,Source,FRotator::ZeroRotator,Level);
     }else Audio=UGameplayStatics::SpawnSound2D(this,Wave,Level);
+    if(Name.Contains(TEXT("dt_"))){
+        UE_LOG(LogTemp,Display,TEXT("DartCall %s spawned=%d voices=%d"),*Name,Audio!=nullptr,Voices.Num());
+        if(Audio){
+            FTimerHandle Check; TWeakObjectPtr<UAudioComponent> Weak=Audio; TWeakObjectPtr<USoundWaveProcedural> W=Wave;
+            GetWorldTimerManager().SetTimer(Check,FTimerDelegate::CreateWeakLambda(this,[Weak,W,Name,Bytes=Data.Num()](){
+                UE_LOG(LogTemp,Display,TEXT("DartHeard %s alive=%d playing=%d consumed=%d/%d"),*Name,Weak.IsValid(),Weak.IsValid()&&Weak->IsPlaying(),W.IsValid()?Bytes-W->GetAvailableAudioByteCount():-1,Bytes);
+            }),.4f,false);
+        }
+    }
     if(!Audio) return;
     if(Preview){
         FTimerHandle Probe;
@@ -293,6 +302,13 @@ void AMadCrapsHUD::Tick(float Dt)
             if(Crossed(T))FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Leg%d.png"),Index),true,false); ++Index;
         }
         if(FilmClock>48.f) FPlatformMisc::RequestExit(false);
+    }
+    if(FParse::Param(FCommandLine::Get(),TEXT("AimReview"))){
+        if(Crossed(3.f)){SportsBar::Toggle(); SportsBar::DartsToggle(); SportsBar::StartDarts(true);}
+        if(Crossed(6.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Aim0.png"),true,false);
+        for(float T:{7.f,9.6f,12.2f}) if(Crossed(T)) SportsBar::Throw();
+        if(Crossed(15.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Aim1.png"),true,false);
+        if(FilmClock>16.f) FPlatformMisc::RequestExit(false);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
     const bool PokerReview=FParse::Param(FCommandLine::Get(),TEXT("PokerReview"));
@@ -640,12 +656,14 @@ void AMadCrapsHUD::Tick(float Dt)
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();
         else if(SportsBar::Darts() && (Press(EKeys::One)||Press(EKeys::Two))) SportsBar::StartDarts(Press(EKeys::Two));
-        else if(Press(EKeys::SpaceBar)&&SportsBar::Darts()) SportsBar::Throw();
+        else if((Press(EKeys::SpaceBar)||Press(EKeys::LeftMouseButton))&&SportsBar::Darts()) SportsBar::Throw();
         else{
+            if(!SportsBar::Darts()){
             if(Press(EKeys::Left)) SportsBar::Look(-8,0);
             if(Press(EKeys::Right)) SportsBar::Look(8,0);
             if(Press(EKeys::Up)) SportsBar::Look(0,4);
             if(Press(EKeys::Down)) SportsBar::Look(0,-4);
+            }
         }
         if(Press(EKeys::T)&&!SportsBar::Darts()) SportsBar::Channel();
         if(Press(EKeys::N)){ auto Ids=RaceFeed::EventIds(); if(Ids.Num()){ int I=Ids.Find(RaceFeed::Event()); RaceFeed::SetEvent(Ids[(I+1)%Ids.Num()]); } }
@@ -870,9 +888,10 @@ void AMadCrapsHUD::Tick(float Dt)
     Z Zone=Spot.Zone;
     if(Take && PC->IsInputKeyDown(EKeys::LeftShift) && Zone>=Z::DontComeOdds4 && Zone<=Z::DontComeOdds10) Zone=Z(int(Zone)-12);
     const float BeforeTake=S.PlayerBalance;
+    const bool OnChips=PreferredSpots.Contains(Zone);
     if(Take?S.RemoveBet(Zone):S.PlaceBet(Zone,Chip)){
         if(!Take) PreferredSpots.Add(Zone,Slot);
-        Pit::Stack(S,PreferredSpots); Cue(TEXT("chip"),.68f);
+        Pit::Stack(S,PreferredSpots); Cue(OnChips?TEXT("chiptop"):TEXT("chip"),OnChips&&!Take?.62f:.68f);
         Call=FString(Take?TEXT("Removed   /   "):TEXT("Bet   /   "))+Spot.Name;
         if(Take){Call=FString::Printf(TEXT("$%.2f returned to rack"),S.PlayerBalance-BeforeTake);ResultTime=2;}
     }else if(Take){Call=TEXT("No removable chip here");ResultTime=2;}

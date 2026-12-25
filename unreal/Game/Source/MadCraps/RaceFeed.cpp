@@ -34,7 +34,7 @@ static void Rebuild(){   // atomic: build a complete board, then swap
         if(!Pick){ Current=Unavailable(TEXT("Requested race not in feed")); return; }   // never substitute
     }else{
         for(const FRace& R:Races) if(R.AdvertisedStart>Now() && !Closed(R.Status) && (!Pick||R.AdvertisedStart<Pick->AdvertisedStart)) Pick=&R;
-        if(!Pick){ Current=Unavailable(TEXT("No upcoming race")); return; }
+        if(!Pick){ Current=Unavailable(TEXT("Feed connected  /  no races listed yet")); return; }
     }
     FBoard B; B.bValid=true; B.EventId=Pick->Id;
     B.Heading=FString::Printf(TEXT("%s  R%d"),*Pick->Meeting,Pick->Number);
