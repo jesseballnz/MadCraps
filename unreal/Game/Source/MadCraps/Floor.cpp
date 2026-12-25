@@ -292,7 +292,9 @@ Pulse Tick(float Dt,int PlayerAt){
         Paint(S);
         if(S.Lamp.IsValid()) S.Lamp->SetIntensity(S.Spin>0?180.f:(S.Win>0 && S.Flash<1.6f?280.f+120.f*FMath::Sin(S.Flash*14.f):110.f));
         if(S.Body.IsValid()){
-            S.Body->SetVisibility(i!=PlayerAt,true);
+            // Propagating even an unchanged flag dirties every attached mesh in UE.
+            const bool ShowPatron=i!=PlayerAt;
+            if(S.Body->GetVisibleFlag()!=ShowPatron) S.Body->SetVisibility(ShowPatron,true);
             const float Lean=S.Spin>0?5.f:FMath::Sin(Age*1.3f+i)*1.4f;
             S.Body->SetRelativeRotation(FRotator(Lean, 180+FMath::Sin(Age*.7f+i)*6.f, 0));
         }

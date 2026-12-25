@@ -206,7 +206,8 @@ void AMadCrapsHUD::Tick(float Dt)
     auto* PC=GetOwningPlayerController();
     if(!Mode || !Mode->Session || !PC) return;
     auto& S=*Mode->Session;
-    const auto Press=[PC](FKey Key){return PC->WasInputKeyJustPressed(Key);};
+    static const bool TestPacing=FParse::Param(FCommandLine::Get(),TEXT("PacingReview"));
+    const auto Press=[PC](FKey Key){return !TestPacing && PC->WasInputKeyJustPressed(Key);};
     if(Press(EKeys::M)){
         Muted=!Muted; RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
@@ -228,6 +229,21 @@ void AMadCrapsHUD::Tick(float Dt)
     if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); }
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
+    if(TestPacing){
+        static double Start=FPlatformTime::Seconds(),Last=Start;
+        static int Phase=0; static TArray<double> Samples;
+        double Now=FPlatformTime::Seconds(),Age=Now-Start;
+        if(Phase>0 || Age>3) Samples.Add((Now-Last)*1000);
+        Last=Now;
+        if(Age>9 && !Samples.IsEmpty()){
+            Samples.Sort(); int N=Samples.Num(),Slow=0;double Total=0; for(double Ms:Samples){Total+=Ms;Slow+=Ms>50;}
+            int W,H; PC->GetViewportSize(W,H);
+            UE_LOG(LogTemp,Display,TEXT("PACING phase=%d %dx%d fps=%.1f p95=%.1f over50=%d/%d"),Phase,W,H,1000*N/Total,Samples[N*95/100],Slow,N);
+            Samples.Reset();Start=Now;++Phase;
+            if(Phase==1 || Phase==7) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/FString::Printf(TEXT("Pace%d.png"),Phase),true,false);
+            if(Phase==8) FPlatformMisc::RequestExit(false);
+        }
+    }
     static const bool Heritage=FParse::Param(FCommandLine::Get(),TEXT("HeritageReview"));
     static int DisplayCase=0;
     if(Heritage){
@@ -415,7 +431,7 @@ void AMadCrapsHUD::Tick(float Dt)
         if(Press(EKeys::MouseScrollUp)||Press(EKeys::Equals)){Wide=true;Zoom=FMath::Min(66.f,Zoom+4.f);}
         if(Press(EKeys::MouseScrollDown)||Press(EKeys::Hyphen)) Zoom=FMath::Max(-6.f,Zoom-4.f);
     }
-    if(Wide && Elapsed<0 && !House::Seated() && AtSlots<0){
+    if(!TestPacing && Wide && Elapsed<0 && !House::Seated() && AtSlots<0){
         Rail=FMath::Clamp(Rail+Step*92.f*(float(PC->IsInputKeyDown(EKeys::Left))-float(PC->IsInputKeyDown(EKeys::Right))),-140.f,140.f);
         Tilt=FMath::Clamp(Tilt+Step*23.f*(float(PC->IsInputKeyDown(EKeys::Up))-float(PC->IsInputKeyDown(EKeys::Down))),-12.f,21.f);
         if(Press(EKeys::Home)){Rail=0; Tilt=0; Zoom=0;}
