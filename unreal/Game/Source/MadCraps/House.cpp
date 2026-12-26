@@ -477,7 +477,7 @@ void Tick(float Dt, float& Rack, FString& Note){
     const float Yaw=StartYaw+Travel*U*(2.f-U);
     if(WheelHead.IsValid()) WheelHead->SetRelativeRotation(FRotator(0,FMath::RadiansToDegrees(Yaw),0));
     const float Lift=FMath::SmoothStep(0.f,.32f,Duration-Spin);
-    const float Drop=1.f-FMath::SmoothStep(.55f,1.55f,Spin);
+    const float Drop=1.f-FMath::SmoothStep(.55f,DropAt,Spin);
     const float Run=Lift*(1.f-Drop);
     const float A=Yaw+Pocket*2.f*PI/Wheel::Pockets+(8.f*PI+Travel)*FMath::Square(FMath::Max(0.f,(Spin-.55f)/(Duration-.55f)));
     const float R=FMath::Lerp(PocketRadius,TrackRadius,Run);

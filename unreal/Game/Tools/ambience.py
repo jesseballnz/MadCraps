@@ -1,5 +1,5 @@
 """Generate casino and sports-bar ambience with ElevenLabs sound effects. Key comes from the gateway env."""
-import json, os, pathlib, ssl, sys, urllib.request
+import array, json, os, pathlib, ssl, sys, urllib.request
 key=os.environ.get("ELEVENLABS_API_KEY","")
 if not key: print("NO_KEY"); sys.exit(2)
 root=pathlib.Path(__file__).resolve().parents[1]/"Saved"/"Ambience"; root.mkdir(parents=True,exist_ok=True)
@@ -23,5 +23,7 @@ for name,(text,secs) in sounds.items():
     try:
         with urllib.request.urlopen(req,timeout=120,context=ctx) as r: audio=r.read()
     except urllib.error.HTTPError as e: print("failed",name,e.code,e.read()[:160]);sys.exit(3)
+    a=array.array("h",audio)   # interleaved stereo from the API; the game plays mono
+    audio=array.array("h",((a[i]+a[i+1])//2 for i in range(0,len(a)-1,2))).tobytes()
     dest.write_bytes(audio);print("made",name,len(audio),flush=True)
 print("done")

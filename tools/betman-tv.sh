@@ -12,15 +12,19 @@ sound)
   else muted || $ADB shell input keyevent KEYCODE_VOLUME_MUTE; fi ;;
 start)
   unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
-  if ! pgrep -f 'qemu-system.*betmantv' >/dev/null; then
-    ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK" nohup "$SDK/emulator/emulator" -avd betmantv -ports 5554,5555 \
-      -no-window -share-vid -no-snapshot -no-boot-anim -no-metrics >/tmp/betman-emu.log 2>&1 &
-  fi
-  i=0; while [ "$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
-    i=$((i+1)); [ $i -gt 90 ] && exit 1; sleep 2; done
-  sleep 5
-  $ADB shell monkey -p nz.co.betman.tv -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
-  sleep 5; "$0" sound "$(cat /tmp/betman-tv.sound 2>/dev/null || echo off)"
-  while kill -0 "$2" 2>/dev/null; do sleep 3; done
-  $ADB emu kill >/dev/null 2>&1 ;;
+  # Keeps the TV alive for as long as this game runs: another game closing may shut the emulator down.
+  while kill -0 "$2" 2>/dev/null; do
+    if ! pgrep -f 'qemu-system.*betmantv' >/dev/null; then
+      ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK" nohup "$SDK/emulator/emulator" -avd betmantv -ports 5554,5555 \
+        -no-window -share-vid -no-snapshot -no-boot-anim -no-metrics >/tmp/betman-emu.log 2>&1 &
+      i=0; while [ "$($ADB shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; do
+        i=$((i+1)); { [ $i -gt 90 ] || ! kill -0 "$2" 2>/dev/null; } && break; sleep 2; done
+      sleep 5
+      $ADB shell monkey -p nz.co.betman.tv -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1
+      sleep 5; "$0" sound "$(cat /tmp/betman-tv.sound 2>/dev/null || echo off)"
+    fi
+    sleep 3
+  done
+  # Leave it running if another copy of the game is still using it.
+  pgrep -f 'UnrealEditor.*MadCraps\.uproject.* -game|UnrealEditor.*/MadCraps/unreal/Game/MadCraps\.uproject' >/dev/null || $ADB emu kill >/dev/null 2>&1 ;;
 esac

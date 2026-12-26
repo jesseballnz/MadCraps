@@ -14,6 +14,10 @@ void Look(float Yaw,float Pitch);
 void LookAt(float Yaw,float Pitch);
 FString Hint();
 void Channel();   // T: big screen split / TS1 / TS2
+bool Remote();                  // R or click the big screen: sit up to BETMAN TV with its remote
+void RemoteToggle();
+bool HitScreen(const FVector& From,const FVector& Dir);
+void Quiet(bool Muted);
 bool Tank();                    // F: fish tank close-up
 void TankView();
 bool Darts();                   // dart mode (D in the bar)

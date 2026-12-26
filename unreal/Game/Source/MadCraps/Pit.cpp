@@ -6,6 +6,7 @@
 #include "CrapsTableManager.h"
 #include "DiceActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Components/PointLightComponent.h"
@@ -65,6 +66,7 @@ FLinearColor SeatColor(int Seat)
     return Colors[FMath::Clamp(Seat,0,3)];
 }
 #include "RailGuests.inl"
+#include "TableShell.inl"
 void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>>& Guests,int Point,Crowd& Cast)
 {
     if(!T) return;
@@ -123,7 +125,7 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
 void Build(ACrapsTableActor* T)
 {
     if(!T) return;
-    const FLinearColor Wood(.14,.041,.016),Leather(.026,.012,.009),Gold(.76,.43,.12),Felt(.008,.123,.087);
+    const FLinearColor Wood(.14,.041,.016),Leather(.026,.012,.009),Felt(.008,.123,.087);
     auto* Oak=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
     auto* Pad=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
     for(int Side:{-1,1}){
@@ -146,28 +148,13 @@ void Build(ACrapsTableActor* T)
     Sky->bLowerHemisphereIsBlack=false;
     Sky->SetRealTimeCapture(false);
     Sky->RegisterComponent();
-    Part(T,{0,0,-14},{345,185,25},Wood)->SetMaterial(0,Oak);
-    Part(T,{0,0,-1},{326,166,1.9},Felt);
+    Part(T,{0,0,-1},{322,162,1.9},Felt);
     auto* Cloth=Part(T,{0,0,0},{320,160,1},Felt);
     Cloth->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane")));
     Cloth->SetRelativeRotation(FRotator(0,180,0));
     if(auto* Print=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"))) Cloth->SetMaterial(0,Print);
     else UE_LOG(LogTemp,Error,TEXT("Missing casino cloth material"));
-    for(int Side:{-1,1}){
-        Part(T,FVector(Side*166,0,7),{11,174,19},Wood)->SetMaterial(0,Oak);
-        Part(T,FVector(Side*160.6,0,7),{1,160,14},Leather)->SetMaterial(0,Pad);
-        Part(T,FVector(Side*166,0,17),{14,176,4},Leather)->SetMaterial(0,Pad);
-        Part(T,FVector(Side*159.5,0,16),{.65,164,1},Gold);
-        Part(T,FVector(0,Side*85,4),{320,9,12},Wood)->SetMaterial(0,Oak);
-        Part(T,FVector(0,Side*82,10),{320,.7,1},Gold);
-        Part(T,FVector(0,Side*87,11),{324,7,4},Leather)->SetMaterial(0,Pad);
-        for(int n=0;n<3;n++) Part(T,FVector(0,Side*(83.6+n*1.5),11),{318,.6,.6},Gold);
-        for(int n=0;n<4;n++){
-            const double X=Side*(37+n*36);
-            Part(T,FVector(X,-87,13),{6.5,6.5,.4},Gold,true);
-            Part(T,FVector(X,-87,13.25),{5.6,5.6,.24},Leather,true);
-        }
-    }
+    Shell(T,Oak,Pad);
     Part(T,{0,93,10},{109,21,5},Wood)->SetMaterial(0,Oak);
     Part(T,{0,93,12.7},{106,19,.6},Leather)->SetMaterial(0,Pad);
     const FLinearColor Denoms[]={{.72,.024,.036},{.02,.15,.34},{.025,.31,.12},{.88,.81,.58},{.027,.018,.034}};
