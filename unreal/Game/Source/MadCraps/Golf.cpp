@@ -12,13 +12,6 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialExpressionLinearInterpolate.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
-#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
-#include "Materials/MaterialExpressionVertexColor.h"
-#include "MaterialEditingLibrary.h"
-#include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "ImageCore.h"
 #include "Modules/ModuleManager.h"
@@ -37,7 +30,7 @@ namespace Golf {
 namespace {
 const FVector Bar0(0,-1500,0);
 const FVector Course0(220000,-280000,0);   // metres become centimetres; far from the casino
-const float BayX=470.f;
+const float BayX=333.f;
 AActor* Owner=nullptr;
 UMaterial* Lit=nullptr;          // unlit texture * vertex light
 UMaterial* Masked=nullptr;
@@ -113,11 +106,8 @@ UTexture2D* LoadTex(const TCHAR* Path,bool bSRGB){
     TArray<uint8> File;
     if(!FFileHelper::LoadFileToArray(File,*(FPaths::ProjectContentDir()/TEXT("Golf")/Path))){ UE_LOG(LogTemp,Warning,TEXT("Golf texture missing %s"),Path); return nullptr; }
     IImageWrapperModule& Mod=FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-    const bool bPng=FString(Path).EndsWith(TEXT(".png"));
-    TSharedPtr<IImageWrapper> Wrp=Mod.CreateImageWrapper(bPng?EImageFormat::PNG:EImageFormat::JPEG);
-    if(!Wrp.IsValid()||!Wrp->SetCompressed(File.GetData(),File.Num())) return nullptr;
     FImage Img,Out;
-    if(!Wrp->GetRawImage(Img)) return nullptr;
+    if(!Mod.DecompressImage(File.GetData(),File.Num(),Img)) return nullptr;
     Img.CopyTo(Out,ERawImageFormat::BGRA8,bSRGB?EGammaSpace::sRGB:EGammaSpace::Linear);
     if(Out.RawData.Num()<int64(Out.SizeX)*Out.SizeY*4) return nullptr;
     return TexFrom(Out.RawData.GetData(),Out.SizeX,Out.SizeY,bSRGB);
@@ -131,48 +121,6 @@ UTexture2D* WaterTex(){
         Px[i]=uint8(52+c*70); Px[i+1]=uint8(78+c*90); Px[i+2]=uint8(18+c*30); Px[i+3]=255; // B,G,R
     }
     return TexFrom(Px.GetData(),N,N,true);
-}
-UMaterial* MakeMat(bool bMask){
-#if WITH_EDITOR
-    if(!FModuleManager::Get().LoadModule(TEXT("MaterialEditor"))){ UE_LOG(LogTemp,Warning,TEXT("Golf material editor missing")); return nullptr; }
-    UMaterial* M=NewObject<UMaterial>(GetTransientPackage(),NAME_None,RF_Transient);
-    M->SetShadingModel(MSM_Unlit); M->TwoSided=true; M->BlendMode=bMask?BLEND_Masked:BLEND_Opaque;
-    if(bMask) M->OpacityMaskClipValue=0.45f;
-    auto* Tex=Cast<UMaterialExpressionTextureSampleParameter2D>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionTextureSampleParameter2D::StaticClass(),-600,0));
-    auto* Use=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-600,280));
-    auto* Gain=Cast<UMaterialExpressionScalarParameter>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionScalarParameter::StaticClass(),-600,420));
-    auto* VC=Cast<UMaterialExpressionVertexColor>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionVertexColor::StaticClass(),-600,160));
-    auto* Lerp=Cast<UMaterialExpressionLinearInterpolate>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionLinearInterpolate::StaticClass(),-280,160));
-    auto* Mul=Cast<UMaterialExpressionMultiply>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionMultiply::StaticClass(),-40,40));
-    auto* Mul2=Cast<UMaterialExpressionMultiply>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionMultiply::StaticClass(),160,40));
-    if(!Tex||!Use||!Gain||!VC||!Lerp||!Mul||!Mul2) return nullptr;
-    Tex->ParameterName=TEXT("Base"); Tex->SamplerType=SAMPLERTYPE_Color; if(WhiteTex) Tex->Texture=WhiteTex;
-    Use->ParameterName=TEXT("UseVC"); Use->DefaultValue=1.f;
-    Gain->ParameterName=TEXT("Gain"); Gain->DefaultValue=1.6f;
-    Lerp->ConstA=1.f;
-    UMaterialEditingLibrary::ConnectMaterialExpressions(VC,TEXT("RGB"),Lerp,TEXT("B"));
-    UMaterialEditingLibrary::ConnectMaterialExpressions(Use,TEXT(""),Lerp,TEXT("Alpha"));
-    UMaterialEditingLibrary::ConnectMaterialExpressions(Tex,TEXT("RGB"),Mul,TEXT("A"));
-    UMaterialEditingLibrary::ConnectMaterialExpressions(Lerp,TEXT(""),Mul,TEXT("B"));
-    UMaterialEditingLibrary::ConnectMaterialExpressions(Mul,TEXT(""),Mul2,TEXT("A"));
-    UMaterialEditingLibrary::ConnectMaterialExpressions(Gain,TEXT(""),Mul2,TEXT("B"));
-    UMaterialEditingLibrary::ConnectMaterialProperty(Mul2,TEXT(""),EMaterialProperty::MP_EmissiveColor);
-    if(bMask){
-        auto* Mk=Cast<UMaterialExpressionTextureSampleParameter2D>(UMaterialEditingLibrary::CreateMaterialExpression(M,UMaterialExpressionTextureSampleParameter2D::StaticClass(),-600,-220));
-        if(!Mk) return nullptr;
-        Mk->ParameterName=TEXT("Mask"); Mk->SamplerType=SAMPLERTYPE_LinearColor; Mk->Texture=WhiteTex;
-        UMaterialEditingLibrary::ConnectMaterialProperty(Mk,TEXT("R"),EMaterialProperty::MP_OpacityMask);
-    }
-    bool Need=false;
-    UMaterialEditingLibrary::SetMaterialUsage(M,MATUSAGE_InstancedStaticMeshes,Need);
-    UMaterialEditingLibrary::SetMaterialUsage(M,MATUSAGE_StaticMesh,Need);
-    const TArray<FString> Err=UMaterialEditingLibrary::RecompileMaterial(M);
-    for(const FString& E:Err) UE_LOG(LogTemp,Warning,TEXT("Golf material: %s"),*E);
-    UE_LOG(LogTemp,Display,TEXT("Golf material %s compiled, notes %d"),bMask?TEXT("masked"):TEXT("opaque"),Err.Num());
-    return M;
-#else
-    return nullptr;
-#endif
 }
 UMaterialInstanceDynamic* Mid(UMaterial* Parent,UTexture* Tex,float UseVC,float Gain,UTexture* Mask=nullptr){
     if(!Parent) return nullptr;
@@ -263,11 +211,14 @@ void AddTree(float f,float s,float R,float H){
     if(!Trunks.IsValid()) return;
     const float z=float(Course.Height(f,s));
     const FVector Base(s*100.f,f*100.f,z*100.f);
-    Trunks->AddInstance(FTransform(FRotator::ZeroRotator,Base+FVector(0,0,H*50.f),FVector(R*0.22f,R*0.22f,H)));
+    Trunks->AddInstance(FTransform(FRotator::ZeroRotator,Base+FVector(0,0,H*37.5f),FVector(R*0.10f,R*0.10f,H*.75f)));
     if(!Leaves.IsValid()) return;
     const FVector Crown=Base+FVector(0,0,H*78.f);
-    for(int k=0;k<3;k++)
-        Leaves->AddInstance(FTransform(FRotator(90.f,k*60.f,0.f),Crown,FVector(R*1.7f,H*0.55f,1.f)));
+    for(int k=0;k<14;k++){
+        const float A=k*2.4f;
+        const FVector C=Crown+FVector(FMath::Cos(A)*R*54,FMath::Sin(A)*R*54,(k%4-2)*H*9);
+        Leaves->AddInstance(FTransform(FRotator(66.f+k%3*19.f,k*137.f,0.f),C,FVector(H*.47f,R*1.4f,1.f)));
+    }
 }
 void BuildWorld(){
     ClearCourse(); if(!bCourse||!PlainM) return;
@@ -351,7 +302,7 @@ void RefreshRack(){
     int Best=0,Bd=99; for(int i=0;i<4;i++){ const int d=FMath::Abs(Show[i]-ClubIdx); if(d<Bd){Bd=d;Best=i;} }
     const bool Callaway=SetIdx<2;
     for(int i=0;i<Rack.Num() && i<RackHome.Num();i++) if(Rack[i].IsValid()){
-        const int Slot=i%4, Side=i/4;
+        const int Slot=(i/3)%4, Side=i/12;
         const bool On=Slot==Best && Side==(Callaway?0:1);
         Rack[i]->SetRelativeLocation(RackHome[i]+FVector(0,On?14.f:0.f,0));
     }
@@ -388,11 +339,11 @@ void UpdateAim(){
     Chunk C; const int N=36;
     for(int i=0;i<N;i++){
         auto PAt=[&](int k,float side){
-            const double d=2.0+k*1.15, f=Live.P.f+std::cos(AimAng)*d, s=Live.P.s+std::sin(AimAng)*d+side;
+            const double d=0.22+k*(ClubIdx==GolfCore::Putter?0.12:0.95), f=Live.P.f+std::cos(AimAng)*d, s=Live.P.s+std::sin(AimAng)*d+side;
             return W(f,s,Course.Height(f,s)+0.04)-Course0;
         };
         const FColor Y=FColor(40,210,255);
-        C.Quad(PAt(i,-0.08f),PAt(i,0.08f),PAt(i+1,-0.08f),PAt(i+1,0.08f),FVector2D(0,0),FVector2D(1,0),FVector2D(0,1),FVector2D(1,1),Y,Y,Y,Y);
+        C.Quad(PAt(i,-0.022f),PAt(i,0.022f),PAt(i+1,-0.022f),PAt(i+1,0.022f),FVector2D(0,0),FVector2D(1,0),FVector2D(0,1),FVector2D(1,1),Y,Y,Y,Y);
     }
     AimMesh->CreateMeshSection(0,C.P,C.I,C.N,C.UV,C.C,C.T,false);
     if(PlainM) AimMesh->SetMaterial(0,PlainM);
@@ -401,22 +352,22 @@ TArray<FVector> Trail;
 void UpdateTrail(){
     if(!TrailMesh.IsValid()) return;
     Chunk C;
-    for(int i=1;i<Trail.Num();i++){
-        const FVector A=Trail[i-1]-Course0, B=Trail[i]-Course0, Side=FVector::CrossProduct(B-A,FVector::UpVector).GetSafeNormal()*3.5f;
+    for(int i=1;i<Trail.Num()-2;i++){
+        const FVector A=Trail[i-1]-Course0, B=Trail[i]-Course0, Side=FVector::CrossProduct(B-A,FVector::UpVector).GetSafeNormal()*0.45f;
         const FColor Wht(220,230,240);
         C.Quad(A-Side,A+Side,B-Side,B+Side,FVector2D(0,0),FVector2D(1,0),FVector2D(0,1),FVector2D(1,1),Wht,Wht,Wht,Wht);
     }
-    if(C.P.Num()) TrailMesh->CreateMeshSection(0,C.P,C.I,C.N,C.UV,C.C,C.T,false);
+    if(!C.P.Num()) TrailMesh->ClearAllMeshSections(); else TrailMesh->CreateMeshSection(0,C.P,C.I,C.N,C.UV,C.C,C.T,false);
 }
 TWeakObjectPtr<UProceduralMeshComponent> FlyBall;
 void SyncBall(){
     if(!FlyBall.IsValid()||!bCourse) return;
     const float R=2.14f;
-    FlyBall->SetWorldLocation(W(Live.P)+FVector(0,0,R));
+    FlyBall->SetWorldLocation(W(Live.P)+FVector(0,0,R+1.5f));
     FlyBall->SetVisibility(true);
 }
 void OnRest(GolfCore::Event E){
-    Live.Moving=false;
+    Live.Moving=false; Trail.Reset(); UpdateTrail();
     const double Carry=Live.Bounces?std::hypot(Live.CarryF-Live.From.f,Live.CarryS-Live.From.s):std::hypot(Live.P.f-Live.From.f,Live.P.s-Live.From.s);
     const FString What=E==GolfCore::Event::Holed?TEXT("HOLED"):E==GolfCore::Event::Splash?TEXT("WATER"):E==GolfCore::Event::Out?TEXT("OUT"):ANSI_TO_TCHAR(GolfCore::LieName(Course.LieAt(Live.P.f,Live.P.s)));
     Strokes++;
@@ -463,31 +414,19 @@ void PlacePutt(){
 }
 bool ShadersBusy(){ return GShaderCompilingManager && GShaderCompilingManager->IsCompiling(); }
 void BehindBall(FVector& Eye,FRotator& Aim,float& Fov,bool bChase){
+    const FVector P=W(Live.P)+FVector(0,0,2.14);
+    const FVector Dir(std::sin(AimAng),std::cos(AimAng),0);
+    const bool Putting=ClubIdx==GolfCore::Putter;
     if(bChase && Live.Moving){
-        const FVector P=W(Live.P)+FVector(0,0,30);
-        FVector V(Live.V.s,Live.V.f,Live.V.z); if(V.SizeSquared()<0.05f) V=FVector(std::sin(AimAng),std::cos(AimAng),0.15f);
-        V.Normalize();
-        Eye=P-V*160.f+FVector(0,0,70.f);
-        Aim=(P+V*120.f-Eye).Rotation(); Fov=58.f; return;
+        Eye=P-Dir*225.+FVector(0,0,94);
+        Aim=(P+FVector(0,0,11)-Eye).Rotation(); Fov=63; return;
     }
-    const double Back=ClubIdx==GolfCore::Putter?4.2:12.0;
-    const double f=Live.P.f-std::cos(AimAng)*Back, s=Live.P.s-std::sin(AimAng)*Back*0.25+ (ClubIdx==GolfCore::Putter?0.8:2.4);
-    const double z=FMath::Max(Course.Height(f,s), Live.P.z)+(ClubIdx==GolfCore::Putter?1.35:2.8);
-    Eye=W(f,s,z);
-    const double LookD=ClubIdx==GolfCore::Putter?FMath::Min(8.0,GolfCore::Distance(Live.P,Course.Cup())):FMath::Min(55.0,FMath::Max(18.0,Course.Pin.f*0.45));
-    const double lf=Live.P.f+std::cos(AimAng)*LookD, ls=Live.P.s+std::sin(AimAng)*LookD;
-    const FVector At=W(lf,ls,Course.Height(lf,ls)+(ClubIdx==GolfCore::Putter?0.15:1.0));
-    Aim=(At-Eye).Rotation(); Fov=ClubIdx==GolfCore::Putter?34.f:50.f;
-}
-void BayBeauty(FVector& Eye,FRotator& Aim,float& Fov){
-    Eye=Bar0+FVector(BayX+30,-250,28);
-    Aim=((Bar0+FVector(BayX+20,-430,8))-Eye).Rotation();
-    Fov=56.f;
+    Eye=P-Dir*(Putting?240.:480.)+FVector(0,0,Putting?88.:148.);
+    Aim=Dir.Rotation(); Aim.Pitch=Putting?-14.:-11.; Fov=Putting?52:62;
 }
 void Stand(FVector& Eye,FRotator& Aim,float& Fov){
-    Eye=Bar0+FVector(BayX,-290,62);
-    Aim=((Bar0+FVector(BayX,-452,150))-Eye).Rotation();
-    Fov=62.f;
+    Eye=Bar0+FVector(BayX,-67,86);
+    Aim=((Bar0+FVector(BayX,-440,86))-Eye).Rotation(); Fov=84;
 }
 } // namespace
 
@@ -495,7 +434,9 @@ void Build(AActor* Root){
     if(!Root||Owner) return; Owner=Root;
     uint8 White[16*4]; for(int i=0;i<16;i++){ White[i*4]=255; White[i*4+1]=255; White[i*4+2]=255; White[i*4+3]=255; }
     WhiteTex=TexFrom(White,4,4,true);
-    Lit=MakeMat(false); Masked=MakeMat(true);
+    Lit=LoadObject<UMaterial>(nullptr,TEXT("/Game/Golf/M_GolfSurface.M_GolfSurface"));
+    Masked=LoadObject<UMaterial>(nullptr,TEXT("/Game/Golf/M_GolfLeaf.M_GolfLeaf"));
+    if(!Lit || !Masked){ UE_LOG(LogTemp,Error,TEXT("Missing golf materials")); return; }
     auto* Emissive=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
     auto* Shape=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     auto* Walnut=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Walnut.M_Walnut"));
@@ -508,7 +449,7 @@ void Build(AActor* Root){
     UTexture* Soil=LoadTex(TEXT("Ground054_1K-JPG_Color.jpg"),true);
     UTexture* Bark=LoadTex(TEXT("Bark012_1K-JPG_Color.jpg"),true);
     UTexture* Leaf=LoadTex(TEXT("LeafSet019_1K-JPG_Color.jpg"),true);
-    UTexture* LeafA=LoadTex(TEXT("LeafSet019_1K-JPG_Opacity.jpg"),false);
+    UTexture* LeafA=LoadTex(TEXT("LeafSet019_1K-JPG_Opacity.jpg"),true);
     UTexture* Sky=LoadTex(TEXT("sky.png"),true);
     UTexture* Sea=WaterTex();
     if(!Grass) Grass=WhiteTex; if(!Long) Long=WhiteTex; if(!Soil) Soil=WhiteTex; if(!Bark) Bark=WhiteTex; if(!Leaf) Leaf=WhiteTex; if(!LeafA) LeafA=WhiteTex;
@@ -537,10 +478,10 @@ void Build(AActor* Root){
     Box({BayX,-330,-89.2f},{168,230,1.6f},Shape,FLinearColor(0.02f,0.025f,0.02f));
     Box({BayX,-330,-87.6f},{148,210,1.5f},Shape,FLinearColor(0.04f,0.16f,0.05f));
     Box({BayX,-372,-86.2f},{14,14,0.6f},Shape,FLinearColor(0.75f,0.7f,0.55f)); // tee peg base
-    THole=Ink({BayX,-447,252},TEXT("PEBBLE BEACH"),11,FColor(255,214,140));
-    TClub=Ink({BayX,-447,232},TEXT(""),7.5f,FColor(236,228,210));
-    TResult=Ink({BayX,-447,214},TEXT(""),8,FColor(190,230,190));
-    Ink({BayX,-447,62},TEXT("OPENSTREETMAP CONTRIBUTORS, ODbL 1.0  /  USGS 3DEP"),7.2f,FColor(210,196,160));
+    THole=Ink({BayX,-438,255},TEXT("PEBBLE BEACH"),11,FColor(255,214,140));
+    TClub=Ink({BayX,-438,46},TEXT(""),7.5f,FColor(236,228,210));
+    TResult=Ink({BayX,-438,33},TEXT(""),8,FColor(190,230,190));
+    Ink({BayX,-438,60},TEXT("OPENSTREETMAP CONTRIBUTORS, ODbL 1.0  /  USGS 3DEP"),7.2f,FColor(210,196,160));
     // Club racks: Callaway on the left of the mat, Ping on the right. Driver, 7-iron, sand wedge, putter.
     const TCHAR* Names[]={TEXT("DRIVER"),TEXT("7 IRON"),TEXT("SAND WEDGE"),TEXT("PUTTER")};
     for(int side=0;side<2;side++){
@@ -552,9 +493,9 @@ void Build(AActor* Root){
             const float cx=X+i*28.f;
             const bool Putter=i==3, Wood=i==0;
             auto* Shaft=Box({cx,-450,10},{1.5f,1.5f,Putter?78.f:118.f},Steel,FLinearColor(0.7f,0.72f,0.74f),true);
-            auto* Grip=Box({cx,-450,Putter?36:48},{2.6f,2.6f,22},Shape,FLinearColor(0.08f,0.07f,0.06f),true);
-            auto* Head=Box({cx,-450,Putter?-24:64},{Wood?10.f:7.f,Wood?4.f:2.2f,Wood?6.f:4.5f},Wood?Walnut:Steel,Wood?FLinearColor(0.35f,0.16f,0.05f):FLinearColor(0.75f,0.76f,0.78f));
-            Ink({cx,-442,Putter?-8:48},Names[i],3.6f,FColor(245,236,214));
+            auto* Grip=Box({cx,-450,Putter?36:58},{2.6f,2.6f,22},Shape,FLinearColor(0.08f,0.07f,0.06f),true);
+            auto* Head=Box({cx,-450,Putter?-24:-47},{Wood?10.f:7.f,Wood?4.f:2.2f,Wood?6.f:4.5f},Wood?Walnut:Steel,Wood?FLinearColor(0.35f,0.16f,0.05f):FLinearColor(0.75f,0.76f,0.78f));
+            Ink({cx,-442,-58},Names[i],3.6f,FColor(245,236,214));
             for(UStaticMeshComponent* Part:{Shaft,Grip,Head}){ Rack.Add(Part); RackHome.Add(Part->GetRelativeLocation()); }
         }
     }
@@ -597,7 +538,8 @@ void Tick(float Dt){
     if(!Owner) return;
     Clock+=Dt; Meter=0.01+0.99*(0.5+0.5*std::sin(Clock*1.95));
     if(bCourse && Live.Moving){
-        const int Steps=FMath::Clamp(int(Dt*120.0),1,bReview?5:200);
+        static double Substeps=0; Substeps=FMath::Min(Substeps+Dt*120.,30.);
+        const int Steps=int(Substeps); Substeps-=Steps;
         for(int i=0;i<Steps && Live.Moving;i++){
             const GolfCore::Event E=GolfCore::Step(Course,Live,1.0/120.0);
             AirTime+=1.0/120.0;
@@ -615,7 +557,7 @@ void Tick(float Dt){
             else { bRound=false; ResultLine=TEXT("ROUND COMPLETE    /    SPACE TO REPLAY"); RefreshText(); HoleI=2; }
         }
     }
-    if(!bCourse) return;
+    if(!bCourse || (!bActive && !bReview && !SportsBar::Inside())) return;
     SyncBall();
     static double LastCapture=-1;
     if(Capture.IsValid() && SportsBar::Inside() && !SportsBar::Remote() && Clock-LastCapture>(bActive && bBayView ? 0.066 : 2.0)){
@@ -644,17 +586,18 @@ void Tick(float Dt){
     if(ReviewFrame==Frame::Chase && Live.Moving && AirTime>0.7 && AirTime<4.0) Shot(bFlightShot,TEXT("GolfFlight.png"));
     if(ReviewFrame==Frame::Chase && !Live.Moving && (bFlightShot || T>Mark+9)){ PlacePutt(); ReviewFrame=Frame::Green; Mark=T; }
     if(ReviewFrame==Frame::Green && T>Mark+1.2) Shot(bGreenShot,TEXT("GolfGreen.png"));
-    if(ReviewFrame==Frame::Green && bGreenShot && T>Mark+1.6){ UE_LOG(LogTemp,Display,TEXT("Golf review done")); FPlatformMisc::RequestExit(false); }
+    if(ReviewFrame==Frame::Green && bGreenShot && T>Mark+0.4 && !Live.Moving && Strokes==1){ Fire(.63,0); Mark=T; }
+    if(ReviewFrame==Frame::Green && bGreenShot && !Live.Moving && Strokes>=2 && T>Mark+1.6){ UE_LOG(LogTemp,Display,TEXT("Golf review done")); FPlatformMisc::RequestExit(false); }
 }
 void Enter(){ if(!bCourse) return; bActive=true; bBayView=true; if(HoleI==0) bRound=true; RefreshText(); }
 void Leave(){ bActive=false; bBayView=true; if(!bReview) ReviewFrame=Frame::None; }
 bool Active(){ return bActive; }
 bool Snap(){ return bActive||ReviewFrame!=Frame::None; }
 bool Camera(FVector& Eye,FRotator& Aim,float& Fov){
-    if(ReviewFrame==Frame::Bay){ BayBeauty(Eye,Aim,Fov); return true; }
+    if(ReviewFrame==Frame::Bay){ Stand(Eye,Aim,Fov); return true; }
     if(ReviewFrame==Frame::Tee){ BehindBall(Eye,Aim,Fov,false); return true; }
     if(ReviewFrame==Frame::Chase){ BehindBall(Eye,Aim,Fov,true); return true; }
-    if(ReviewFrame==Frame::Green){ ClubIdx=GolfCore::Putter; BehindBall(Eye,Aim,Fov,false); return true; }
+    if(ReviewFrame==Frame::Green){ ClubIdx=GolfCore::Putter; BehindBall(Eye,Aim,Fov,Live.Moving); return true; }
     if(!bActive) return false;
     if(bBayView && !Live.Moving){ Stand(Eye,Aim,Fov); return true; }
     BehindBall(Eye,Aim,Fov,Live.Moving); return true;
@@ -669,14 +612,14 @@ void Draw(AHUD* Hud,UCanvas* Canvas){
     Label(ClubLine,W*.5f,50*K,0.95f,FLinearColor(.94,.9,.78f));
     Label(ResultLine,W*.5f,74*K,0.95f,FLinearColor(.45f,1,.7f));
     Label(TEXT("Map © OpenStreetMap contributors  /  ODbL  ·  USGS 3DEP"),W*.5f,H-59*K,.8f,FLinearColor::White);
-    if(!Live.Moving){
+    if(!Live.Moving && HoleWait<=0 && bRound){
         Label(FString::Printf(TEXT("%.1f yd to pin   /   %.0f%% power"), GolfCore::Distance(Live.P,Course.Cup())*GolfCore::Yd,Meter*100),W*.5f,134*K,1.f,FLinearColor::White);
         Hud->DrawRect(FLinearColor(0.02f,0.02f,0.02f,0.8f),W*.5f-160*K,116*K,320*K,12*K);
         Hud->DrawRect(FLinearColor(1,.72f,.28f,0.95f),W*.5f-160*K,116*K,320*K*float(Meter),12*K);
     }
 }
-void AimHold(float Axis,float Dt){ if(!Live.Moving && Axis!=0){AimAng+=double(Axis)*0.45*Dt; UpdateAim();} }
-void Club(int Dir){ if(Live.Moving) return; ClubIdx=(ClubIdx+Dir+GolfCore::ClubCount)%GolfCore::ClubCount; RefreshText(); RefreshRack(); }
+void AimHold(float Axis,float Dt){ if(!Live.Moving && Axis!=0){AimAng-=double(Axis)*0.45*Dt; UpdateAim();} }
+void Club(int Dir){ if(Live.Moving || Course.LieAt(Live.P.f,Live.P.s)==GolfCore::Lie::Green) return; ClubIdx=(ClubIdx+Dir+GolfCore::ClubCount)%GolfCore::ClubCount; RefreshText(); RefreshRack(); }
 void Brand(int Dir){ if(Live.Moving) return; SetIdx=(SetIdx+Dir+4)%4; RefreshText(); RefreshRack(); }
 void Ball(int Index){ if(Live.Moving||Index<0||Index>3) return; BallIdx=Index; RefreshText(); RefreshRack(); }
 void Swing(){ if(!bActive||Live.Moving||HoleWait>0) return; if(!bRound){ HoleI=0; if(LoadHole(7)){BuildWorld(); ArmTee(); bRound=true;} return;} Fire(Meter,0); }

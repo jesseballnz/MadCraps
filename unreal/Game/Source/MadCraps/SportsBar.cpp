@@ -431,6 +431,8 @@ void Build(AActor* Root){
     Light({400,300,250},FLinearColor(1,.74,.5),1600,560);
     Light({-500,160,160},FLinearColor(1,.8,.6),1600,420);   // over the counter, so the walnut reads
     BuildDarts(Emissive,Walnut);
+    Light({333,-270,165},FLinearColor(1,.86,.68),2400,480);
+    for(int Side:{-1,1}) Light({333.+Side*170,-358,46},FLinearColor(1,.78,.54),720,210);
     Golf::Build(Root);
 }
 bool Inside(){ return bInside; }

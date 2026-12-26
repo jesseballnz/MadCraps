@@ -5,7 +5,8 @@ public class MadCraps : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {"Core", "CoreUObject", "Engine", "InputCore", "MadCrapsRules", "ProceduralMeshComponent", "MediaAssets", "MediaUtils", "AudioMixer", "HTTP", "Json", "ImageWrapper", "ImageCore", "RenderCore"});
-        if (Target.bBuildEditor)
-            PrivateDependencyModuleNames.Add("MaterialEditor");
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Golf/*.golf", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Golf/*.jpg", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Golf/sky.png", StagedFileType.UFS);
     }
 }

@@ -96,8 +96,8 @@ struct ClubSet { const char* Brand; const char* Model; const char* Note; double 
 // MyGolfSpy first look. Every other Callaway loft and all wood/hybrid lofts are estimates.
 inline const std::vector<ClubSet>& Sets(){
     static const std::vector<ClubSet> S={
-        {"CALLAWAY","ELYTE","Game improvement  /  7 iron 29 deg (irons other than 7 estimated)",{10.5,15,18,21,22,25.5,29,33,37.5,43,48,54,58,3},.62},
-        {"CALLAWAY","ELYTE X","Stronger, more forgiving  /  7 iron 28 deg (irons other than 7 estimated)",{10.5,15,18,21,21.5,24.5,28,32,36.5,41,46,54,58,3},.5},
+        {"CALLAWAY","ELYTE","Game improvement  /  7 iron 29 deg",{10.5,15,18,21,22,25,29,33,37,42,47,55,58,3},.62},
+        {"CALLAWAY","ELYTE X","Stronger, more forgiving  /  7 iron 28 deg",{10.5,15,18,21,21,24,28,32,36.5,41,46,54,58,3},.5},
         {"PING","G440","Ping published iron lofts  /  7 iron 29 deg",{10.5,15,18,22,22,25.5,29,33,37,42,47,52,56,3},.58},
         {"PING","i240","Ping published iron lofts  /  7 iron 33 deg, more spin and control",{10.5,15,18,22,26,29.5,33,37,41,45,50,54,58,3},.85},
     };
