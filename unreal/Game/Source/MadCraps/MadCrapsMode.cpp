@@ -222,7 +222,8 @@ void AMadCrapsHUD::Tick(float Dt)
     if(!Mode || !Mode->Session || !PC) return;
     auto& S=*Mode->Session;
     static const bool TestPacing=FParse::Param(FCommandLine::Get(),TEXT("PacingReview"));
-    const auto Press=[PC](FKey Key){return !TestPacing && PC->WasInputKeyJustPressed(Key);};
+    FKey ReviewPress;
+    const auto Press=[PC,&ReviewPress](FKey Key){return !TestPacing && (Key==ReviewPress || PC->WasInputKeyJustPressed(Key));};
     if(Press(EKeys::M)){
         Muted=!Muted; SportsBar::Quiet(Muted); RoomTimer=0;
         for(auto& Ref:Voices) if(Ref.IsValid()) Ref->Stop();
@@ -326,9 +327,13 @@ void AMadCrapsHUD::Tick(float Dt)
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("BarReview")) && Crossed(.3f)) SportsBar::Toggle();
     if(FParse::Param(FCommandLine::Get(),TEXT("RemoteReview"))){
-        if(Crossed(.3f)){ SportsBar::Toggle(); SportsBar::RemoteToggle(); }
+        if(Crossed(.3f)) ReviewPress=EKeys::B;
+        if(Crossed(1.f)) ReviewPress=EKeys::R;
         if(Crossed(45.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Remote0.png"),true,false);
-        if(Crossed(46.f)) AppScreen::Key(22); if(Crossed(47.f)) AppScreen::Key(20);
+        if(Crossed(46.f)) ReviewPress=EKeys::Right;
+        if(Crossed(47.f)) ReviewPress=EKeys::Down;
+        if(Crossed(51.5f)) ReviewPress=EKeys::Escape;
+        if(Crossed(52.f)) UE_LOG(LogTemp,Display,TEXT("Remote released=%d inside bar=%d"),!SportsBar::Remote(),SportsBar::Inside());
         if(Crossed(51.f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Remote1.png"),true,false);
         if(Crossed(53.f)) FPlatformMisc::RequestExit(false);
     }

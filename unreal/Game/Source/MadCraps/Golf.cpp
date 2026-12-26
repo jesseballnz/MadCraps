@@ -463,7 +463,7 @@ void Build(AActor* Root){
     ScreenRT=NewObject<UTextureRenderTarget2D>(Owner);
     ScreenRT->ClearColor=FLinearColor(0.45f,0.62f,0.78f);
     ScreenRT->InitCustomFormat(960,540,PF_B8G8R8A8,false); ScreenRT->UpdateResourceImmediate(true);
-    if(Emissive) if(auto* D=Glass->CreateDynamicMaterialInstance(0,Emissive)) D->SetTextureParameterValue(TEXT("Texture"),ScreenRT);
+    Glass->SetMaterial(0,Mid(Lit,ScreenRT,0,0.12f));
     Capture=NewObject<USceneCaptureComponent2D>(Owner);
     Capture->SetupAttachment(Owner->GetRootComponent());
     Capture->TextureTarget=ScreenRT; Capture->CaptureSource=ESceneCaptureSource::SCS_FinalColorLDR;
@@ -472,7 +472,7 @@ void Build(AActor* Root){
     Capture->PostProcessSettings.bOverride_AutoExposureMethod=true;
     Capture->PostProcessSettings.AutoExposureMethod=EAutoExposureMethod::AEM_Manual;
     Capture->PostProcessSettings.bOverride_AutoExposureBias=true;
-    Capture->PostProcessSettings.AutoExposureBias=0.6f;
+    Capture->PostProcessSettings.AutoExposureBias=-2.65f;
     Capture->ShowFlags.SetFog(false); Capture->ShowFlags.SetAtmosphere(false);
     Capture->RegisterComponent();
     Box({BayX,-330,-89.2f},{168,230,1.6f},Shape,FLinearColor(0.02f,0.025f,0.02f));
@@ -487,7 +487,7 @@ void Build(AActor* Root){
     for(int side=0;side<2;side++){
         const float X=BayX+(side?118.f:-210.f);
         Box({X+42,-456,-20},{150,10,150},Walnut,FLinearColor(0.25f,0.12f,0.05f));
-        auto* Title=Ink({X+42,-448,78},side?TEXT("PING  G440"):TEXT("CALLAWAY  ELYTE"),7.4f,FColor(255,214,140));
+        auto* Title=Ink({X+42,-436,64},side?TEXT("PING  G440"):TEXT("CALLAWAY  ELYTE"),7.4f,FColor(255,214,140));
         if(side) TPing=Title; else TCalla=Title;
         for(int i=0;i<4;i++){
             const float cx=X+i*28.f;
@@ -577,7 +577,7 @@ void Tick(float Dt){
     };
     if(ReviewFrame==Frame::None && ((T>1.0 && !ShadersBusy()) || T>25)){
         if(!SportsBar::Inside()) SportsBar::Toggle();
-        ReviewFrame=Frame::Bay; Mark=T; if(Capture.IsValid()) Capture->CaptureScene();
+        Enter(); ReviewFrame=Frame::Bay; Mark=T; if(Capture.IsValid()) Capture->CaptureScene();
     }
     if(ReviewFrame==Frame::Bay && T>Mark+1.6) Shot(bBayShot,TEXT("GolfBay.png"));
     if(ReviewFrame==Frame::Bay && bBayShot && T>Mark+0.4){ ReviewFrame=Frame::Tee; Mark=T; Enter(); bBayView=false; }
@@ -605,6 +605,12 @@ bool Camera(FVector& Eye,FRotator& Aim,float& Fov){
 FString Hint(){ return TEXT("Left right  aim    /    Up down  club    /    1-4  ball    /    Q E  Callaway or Ping    /    C  bay or course    /    Space  hit    /    Esc  bar"); }
 void Draw(AHUD* Hud,UCanvas* Canvas){
     if(!Hud||!Canvas) return;
+    if(bBayView && !Live.Moving){
+        const float Width=Canvas->SizeX*.22f, Left=(Canvas->SizeX-Width)*.5f, Top=Canvas->SizeY*.69f;
+        Hud->DrawRect(FLinearColor::Black,Left,Top,Width,9);
+        Hud->DrawRect(FLinearColor(1,.72,.28),Left,Top,Width*float(Meter),9);
+        return;
+    }
     const float W=Canvas->SizeX,H=Canvas->SizeY,K=FMath::Min(W/1440.f,H/810.f);
     auto Label=[&](const FString& S,float X,float Y,float Sc,FLinearColor C){ float TW,TH; Hud->GetTextSize(S,TW,TH,nullptr,Sc*K); Hud->DrawText(S,C,X-TW*.5f,Y,nullptr,Sc*K); };
     Hud->DrawRect(FLinearColor(0.004f,0.008f,0.012f,0.8f),W*.5f-460*K,16*K,920*K,92*K);
