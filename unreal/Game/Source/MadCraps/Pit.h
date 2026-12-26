@@ -7,7 +7,7 @@ class ACrapsTableActor;
 class ACrapsTableManager;
 namespace Pit
 {
-struct Spot { ECrapsBetZone Zone; float X,Y,W,H; const TCHAR* Name; const TCHAR* Pay; };
+struct Spot { ECrapsBetZone Zone; float X,Y,W,H; const TCHAR* Name; const TCHAR* Pay; float R0=0,R1=0; };
 const TArray<Spot>& Layout();
 void Room(ACrapsTableActor* Table,int Index);
 void TickLife(float Dt);

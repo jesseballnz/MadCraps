@@ -82,8 +82,8 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
         if(Moving){ Moving->Moves.Add(Motion{M,Where,Start,Sound}); Sound=false; M->SetVisibility(false); }
     };
     const int Values[]={4,5,6,8,9,10};
-    FVector Puck(151,51,1.1);
-    for(int i=0;i<6;i++) if(Point==Values[i]) Puck=FVector(129.1-15.8*i,35,1.1);
+    FVector Puck(146.,17.,1.1);
+    for(int i=0;i<6;i++) if(Point==Values[i]) for(const auto& Slot:Layout()) if(Slot.Zone==Z(int(Z::Place4)+i) && Slot.X>0){ Puck=FVector(Slot.X,Slot.Y,1.1); break; }
     Disk(Puck,9,1.8,Point?FLinearColor::White:FLinearColor(.013,.012,.017));
     auto* Face=Stamp(T,Puck+FVector(0,0,.94),Point?TEXT("ON"):TEXT("OFF"),3.3f,Point?FColor::Black:FColor::White);
     Face->ComponentTags.Add(TEXT("SeatBet"));
@@ -105,7 +105,7 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
                     const Z Contract=Z(int(Dark?Z::DontComeOn4:Z::ComeOn4)+Index);
                     float Flat=0; for(const auto& B:Guests[Seat]->ActiveBets) if(B.Zone==Contract) Flat+=B.Amount;
                     if(Flat<=0) continue;
-                    const FVector P(Slot.X+(Seat%2?3.5:-3.5),Slot.Y+(Dark?2.0:-6.6),.53);
+                    const FVector P(Slot.X+(Seat%2?3.5:-3.5),Slot.Y+(Dark?2.7:-2.7),.53);
                     Disk(P,4.6,.86,SeatColor(Seat));
                     Disk(P+FVector(0,0,.47),3.1,.09,Dark?FLinearColor::Black:FLinearColor::White);
                 }
@@ -114,8 +114,8 @@ void GuestStacks(ACrapsTableActor* T,const TArray<TObjectPtr<ACrapsTableManager>
             if(Risk>Guest.Prior.FindRef(Slot.Zone)){
                 Moving=&Guest; Sound=true; Start=.34f*Seat+.68f*Guest.Count++;
             }
-            const double X=Slot.X+FMath::Clamp((Seat%2==0?1.:-1.)*Slot.W*.31,-Slot.W*.5+2.4,Slot.W*.5-2.4);
-            const double Y=Slot.Y+Slot.H*.5-2.6;
+            const double X=Slot.X+FMath::Clamp((Seat%2==0?1.:-1.)*Slot.W*.31,-Slot.W*.5+2.5,Slot.W*.5-2.5);
+            const double Y=Slot.Y+FMath::Clamp(Slot.H*.5-2.6,-Slot.H*.5+2.5,Slot.H*.5-2.5);
             const int Count=FMath::Clamp(FMath::CeilToInt(Risk/10.f),1,4);
             for(int n=0;n<Count;n++) Disk({X,Y,.52+n*.82},4.6,.78,SeatColor(Seat));
             Disk({X,Y,.14+Count*.82},2.9,.08,FLinearColor(.96,.86,.62));
@@ -130,7 +130,7 @@ void Build(ACrapsTableActor* T)
     auto* Pad=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_Rail.M_Rail"));
     for(int Side:{-1,1}){
         auto* Fill=NewObject<UPointLightComponent>(T); Fill->SetupAttachment(T->GetRootComponent());
-        Fill->SetRelativeLocation(FVector(Side*84,-139,58)); Fill->SetIntensity(560.f);
+        Fill->SetRelativeLocation(FVector(Side*142,-32,92)); Fill->SetIntensity(950.f);
         Fill->SetLightColor(FLinearColor(.79,.89,1)); Fill->SetAttenuationRadius(310);
         Fill->SetCastShadows(false); Fill->RegisterComponent();
     }
@@ -148,19 +148,45 @@ void Build(ACrapsTableActor* T)
     Sky->bLowerHemisphereIsBlack=false;
     Sky->SetRealTimeCapture(false);
     Sky->RegisterComponent();
-    Part(T,{0,0,-1},{322,162,1.9},Felt);
-    auto* Cloth=Part(T,{0,0,0},{320,160,1},Felt);
-    Cloth->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane")));
-    Cloth->SetRelativeRotation(FRotator(0,180,0));
-    if(auto* Print=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"))) Cloth->SetMaterial(0,Print);
+    auto Stadium=[&](UMaterialInterface* Mat,FLinearColor Tint,double Z){
+        const double R=57, CX=137.5;
+        TArray<FVector> P,Nm; TArray<FVector2D> UV; TArray<int32> Idx; TArray<int32> Ring;
+        auto Add=[&](double X,double Y){
+            P.Add(FVector(X,Y,Z)); Nm.Add(FVector(0,0,1));
+            UV.Add(FVector2D((194.5-X)/389.,(57.-Y)/114.));
+            return P.Num()-1;
+        };
+        auto Arc=[&](double Ox,double A0,double A1,int N){
+            for(int i=0;i<N;i++){
+                const double A=FMath::DegreesToRadians(A0+(A1-A0)*i/double(N));
+                Ring.Add(Add(Ox+R*FMath::Cos(A),R*FMath::Sin(A)));
+            }
+        };
+        const int Centre=Add(0,0);
+        Arc(CX,-90,90,32); Ring.Add(Add(CX,R));
+        Arc(-CX,90,270,32); Ring.Add(Add(-CX,-R));
+        for(int i=0;i<Ring.Num();i++) Idx.Append({Centre,Ring[(i+1)%Ring.Num()],Ring[i]});
+        auto* M=NewObject<UProceduralMeshComponent>(T);
+        M->SetupAttachment(T->GetRootComponent());
+        M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        M->CreateMeshSection(0,P,Idx,Nm,UV,TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+        if(Mat) M->SetMaterial(0,Mat);
+        else if(auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
+            auto* D=UMaterialInstanceDynamic::Create(Base,M); D->SetVectorParameterValue(TEXT("Color"),Tint); M->SetMaterial(0,D);
+        }
+        M->RegisterComponent();
+    };
+    Stadium(nullptr,Felt,-0.55);
+    if(auto* Print=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_CasinoCloth.M_CasinoCloth"))) Stadium(Print,Felt,0.12);
     else UE_LOG(LogTemp,Error,TEXT("Missing casino cloth material"));
     Shell(T,Oak,Pad);
-    Part(T,{0,93,10},{109,21,5},Wood)->SetMaterial(0,Oak);
-    Part(T,{0,93,12.7},{106,19,.6},Leather)->SetMaterial(0,Pad);
+    const double BankY=69.5;
+    Part(T,{0,BankY,10},{109,21,5},Wood)->SetMaterial(0,Oak);
+    Part(T,{0,BankY,12.7},{106,19,.6},Leather)->SetMaterial(0,Pad);
     const FLinearColor Denoms[]={{.72,.024,.036},{.02,.15,.34},{.025,.31,.12},{.88,.81,.58},{.027,.018,.034}};
     const FLinearColor Spots[]={{.95,.9,.7},{.9,.9,.92},{.95,.82,.2},{.2,.08,.04},{.95,.9,.7}};
     for(int i=0;i<20;i++){
-        const FVector Center((i-9.5)*5.1,93,13.4);
+        const FVector Center((i-9.5)*5.1,69.5,13.4);
         const FLinearColor Body=Denoms[i/4], Spot=Spots[i/4];
         for(int n=0;n<8;n++){
             const FVector P=Center+FVector(0,0,n*.82f);
@@ -197,7 +223,8 @@ void Stack(ACrapsTableManager& S,const TMap<ECrapsBetZone,int32>& Preferred)
         for(int n=0;n<Pair.Value.Num();n++){
             const float Value=Pair.Value[n];
             const auto Color=Value>=500?FLinearColor(.33,.025,.68):Value>=100?Ink:Value>=25?FLinearColor(.012,.34,.114):Value>=10?FLinearColor(.015,.143,.63):Value>=5?FLinearColor(.76,.013,.027):FLinearColor(.86,.85,.80);
-            const FVector P(Slot.X-Slot.W*.5+3,Slot.Y+(Travel?(Pair.Key<=Z::ComeOn10?6:-6):0),.39+n*.72);
+            const double In=FMath::Min(3.,Slot.W*.5);
+            const FVector P(Slot.X-Slot.W*.5+In,Slot.Y+FMath::Clamp(Travel?(Pair.Key<=Z::ComeOn10?4.:-4.):0.,-Slot.H*.5+2.5,Slot.H*.5-2.5),.39+n*.72);
             auto Piece=[&](FVector Offset,FVector Size,FLinearColor C,bool Round=true){
                 auto* M=Part(T,P+Offset,Size,C,Round);M->ComponentTags.Add(TEXT("LiveChip"));return M;
             };
@@ -275,7 +302,7 @@ void Room(ACrapsTableActor* T,int Index)
     };
     const FLinearColor Onyx(.014,.009,.018),Glass(.74,.83,.88);
     Shape({0,0,-94},{1800,1800,8},F.Carpet);
-    Shape({0,0,-55},{183,91,70},Onyx);
+    Shape({0,0,-55},{300,88,70},Onyx);
     const double BackY[]={632,780,700,880}, Ceil[]={336,540,440,380};
     const double B=BackY[Index], C=Ceil[Index], Mid=(B-300)*.5, Span=B+300;
     Shape({0,B,(C-94)*.5},{1720,22,C+94},F.Wall);

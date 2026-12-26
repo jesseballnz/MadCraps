@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <algorithm>
+
 namespace Toss {
 struct Pos {double X,Y,Z;};
 struct Path {
@@ -27,16 +28,26 @@ struct Pair {
         const double side=direction<0?-1.:1.;
         Pos targets[2]{};bool found=false;
         for(int j=0;j<96&&!found;j++){
-            const double midX=random(39.,120.)*side,midY=random(-43.,43.);
-            const double dx=random(-16.,16.),dy=random(6.,15.);
+            const double midX=random(62.,150.)*side,midY=random(-22.,22.);
+            const double dx=random(-14.,14.),dy=random(6.,11.);
             targets[0]={midX-dx,midY-dy,3.05};targets[1]={midX+dx,midY+dy,3.05};
             found=clear(targets[0])&&clear(targets[1]);
         }
+        // A busy layout can reject all random pairs. Search the same end for
+        // clear lanes before resorting to the central logo between propositions.
+        for(double x=60;!found && x<=156;x+=4){
+            for(double y=-30;!found && y<=14;y+=4){
+                targets[0]={side*x,y,3.05}; targets[1]={side*x,y+16,3.05};
+                found=clear(targets[0]) && clear(targets[1]);
+            }
+        }
         if(!found){targets[0]={-8,-1,3.05};targets[1]={8,1,3.05};}
-        const double band=random(-34.,34.);
+        const double band=random(-22.,22.);
         for(int i=0;i<2;i++){
             auto& d=Dice[i];d.Start=d.End;d.End=targets[i];
-            d.WallX=155*side;d.WallY=band+(i?1:-1)*random(8.,19.);
+            d.WallY=band+(i?1:-1)*random(6.,12.);
+            // Allow 1.5 cm rubber, faceting and the spinning die half-diagonal.
+            d.WallX=(137.5+std::sqrt(50.*50.-d.WallY*d.WallY))*side;
             d.Lift=random(15.,29.);d.Contact=random(.52,.61);d.Duration=i?1.:random(.88,.98);
         }
     }
