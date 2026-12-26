@@ -20,6 +20,8 @@ inline bool Clear(double x,double y){
     if(a>669 || y>352)return false;
     if(a>380 && y>-390)return false; // use E at the salon stairs
     if(a<188 && y>-161 && y<154)return false;
+    // Rounded armrests reach |x|=213.5; include 24 cm of shoulder clearance.
+    if(FMath::Square(FMath::Max(0.,a-137.5))+y*y<100.*100.)return false;
     if(a>174 && a<434 && y>173 && y<270)return false;
     return true;
 }

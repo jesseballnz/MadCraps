@@ -111,9 +111,10 @@ static void Portrait(USceneComponent* H,int i){
 }
 void Bend(USceneComponent* M,V A,V B){M->SetRelativeLocationAndRotation(A,FRotationMatrix::MakeFromZ(B-A).Rotator()); M->SetRelativeScale3D(V(1,1,(B-A).Size()/30.));}
 Seated Last;
-static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool Walking=false,bool Perched=false){
+static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool Walking=false,bool Perched=false,bool Animate=true){
     Rig G;double side=i<2?1.:-1.; double w=i%2?16.:19.;
     auto* Body=Node(A,Root,Base);Surface Coat,Shirt,Trim;
+    if(RailSeat && Base.Y<0) Body->SetRelativeRotation(FRotator(0,180,0));
     Coat.Loft({{-16,15,10},{-9,16,11},{10,w*.79,10},{28,w*.92,12,-1},{43,w,12,-2},{49,w+1,10,-2},{52,w-2,8,-2},{55,7,6,-2},{55.2,0,0,-2}});Coat.Draw(Body,Suit[i],i);
     Shirt.Loft({{24,.12,.15,-12.9},{39,4,1.35,-13.8},{48,6,2.2,-12},{54,6,3,-7},{57,5,4,-4}});Shirt.Draw(Body,i%2?C(.065,.024,.02):C(.78,.75,.66));
     for(int d:{-1,1}){
@@ -133,7 +134,7 @@ static Rig Dress(AActor* A,USceneComponent* Root,V Base,int i,bool RailSeat,bool
     G.Head=Node(A,Body,V(0,-1,55));Portrait(G.Head,i);
     if(!RailSeat&&!Walking){Last=Seated();Last.Body=Body;Last.Head=G.Head;Last.W=w;}
     for(int d:{-1,1}){
-        bool active=RailSeat && d==-side;auto* Parent=active?Root:Body;
+        bool active=RailSeat && Animate && d==(Base.Y<0?side:-side);auto* Parent=active?Root:Body;
         if(Walking){
             Parent=Node(A,Body,V(d*w,-2,47));
             Parent->ComponentTags.Add(d>0?TEXT("SwingR"):TEXT("SwingL"));
@@ -157,7 +158,7 @@ Seated WheelGuest(AActor* A,V Feet,float Yaw,int Variant,bool Sitting){
     auto* Root=Node(A,A->GetRootComponent(),Feet);Root->SetRelativeRotation(FRotator(0,Yaw,0));
     Root->SetRelativeScale3D(V(.94)); Dress(A,Root,V(0,0,Sitting?61.:90.),Variant,false,false,Sitting);return Last;
 }
-Rig Rail(AActor* A,V Base,int i){return Dress(A,A->GetRootComponent(),Base,i,true);}
+Rig Rail(AActor* A,V Base,int i,bool Animate){return Dress(A,A->GetRootComponent(),Base,i,true,false,false,Animate);}
 USceneComponent* Spawn(AActor* A,V Feet,float Yaw,int Variant){
     auto* Root=Node(A,A->GetRootComponent(),Feet);Root->SetRelativeRotation(FRotator(0,Yaw,0));Dress(A,Root,V(0,0,90),Variant%4,false,Variant>=100);return Root;
 }

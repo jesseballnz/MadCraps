@@ -5,19 +5,25 @@ static void Shell(ACrapsTableActor* T,UMaterialInterface* Oak,UMaterialInterface
 {
     struct At { FVector2D P,N; double S; };
     TArray<At> Path;
-    const double HX=160.5,HY=80.5,R=28,CX=HX-R,CY=HY-R;
+    // Inner wall is the playing-surface stadium: radius 57, ends centred at |x|=137.5.
+    const double R=57, CX=137.5, HY=R;
     auto Add=[&](FVector2D P,FVector2D N){
         const double S=Path.IsEmpty()?0:Path.Last().S+FVector2D::Distance(P+N*9,Path.Last().P+Path.Last().N*9);
         Path.Add({P,N,S});
     };
     auto Line=[&](FVector2D A,FVector2D B,FVector2D N,int Count){ for(int i=0;i<Count;i++) Add(FMath::Lerp(A,B,double(i)/Count),N); };
-    auto Arc=[&](double X,double Y,double From){ for(int i=0;i<16;i++){ const double A=FMath::DegreesToRadians(From+i*90./16); const FVector2D N(FMath::Cos(A),FMath::Sin(A)); Add(FVector2D(X,Y)+N*R,N); } };
-    // Far side breaks at |x|=55 for the dealer bank.
-    Line({CX,HY},{55,HY},{0,1},6); Line({55,HY},{-55,HY},{0,1},10); Line({-55,HY},{-CX,HY},{0,1},6);
-    Arc(-CX,CY,90); Line({-HX,CY},{-HX,-CY},{-1,0},8);
-    Arc(-CX,-CY,180); Line({-CX,-HY},{CX,-HY},{0,-1},24);
-    Arc(CX,-CY,270); Line({HX,-CY},{HX,CY},{1,0},8);
-    Arc(CX,CY,0); Add({CX,HY},{0,1});
+    auto Arc=[&](double X,double From,double Sweep){
+        const int Count=32;
+        for(int i=0;i<Count;i++){
+            const double A=FMath::DegreesToRadians(From+i*Sweep/Count);
+            const FVector2D N(FMath::Cos(A),FMath::Sin(A));
+            Add(FVector2D(X,0)+N*R,N);
+        }
+    };
+    // Far side breaks at |x|=55 for the dealer bank. Travel stays clockwise.
+    Line({CX,HY},{55,HY},{0,1},8); Line({55,HY},{-55,HY},{0,1},12); Line({-55,HY},{-CX,HY},{0,1},8);
+    Arc(-CX,90,180); Line({-CX,-HY},{CX,-HY},{0,-1},28);
+    Arc(CX,-90,180); Add({CX,HY},{0,1});
 
     struct Mesh {
         TArray<FVector> P,N; TArray<int32> I; TArray<FVector2D> UV;
@@ -92,10 +98,13 @@ static void Shell(ACrapsTableActor* T,UMaterialInterface* Oak,UMaterialInterface
     Wood.Draw(T,Oak,FLinearColor(.14,.041,.016));
     Leather.Draw(T,Pad,FLinearColor(.026,.012,.009));
     Brass.Draw(T,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Table/M_AgedBrass.M_AgedBrass")),FLinearColor(.76,.43,.12));
-    for(int Sx:{-1,0,1}) for(int Sy:{-1,1}){
-        const double X=Sx*122,Y=Sy*82;
-        Part(T,{X,Y,-34},{19,19,10},FLinearColor::Black,true)->SetMaterial(0,Oak);
-        Part(T,{X,Y,-61},{12,12,46},FLinearColor::Black,true)->SetMaterial(0,Oak);
-        Part(T,{X,Y,-86},{16,16,6},FLinearColor(.45,.27,.08),true);
+    for(double X:{-150.,0.,150.}) for(double Sy:{-1.,1.}){
+        const double Ax=FMath::Abs(X);
+        const FVector2D Radial=Ax>CX?FVector2D(X>0?X-CX:X+CX,Sy*FMath::Sqrt(FMath::Max(0.,R*R-FMath::Square(Ax-CX)))).GetSafeNormal():FVector2D(0,Sy);
+        const FVector2D Foot=(Ax>CX?FVector2D(X>0?CX:-CX,0):FVector2D(X,0))+Radial*(R+7);
+        const double Xf=Foot.X,Y=Foot.Y;
+        Part(T,{Xf,Y,-34},{19,19,10},FLinearColor::Black,true)->SetMaterial(0,Oak);
+        Part(T,{Xf,Y,-61},{12,12,46},FLinearColor::Black,true)->SetMaterial(0,Oak);
+        Part(T,{Xf,Y,-86},{16,16,6},FLinearColor(.45,.27,.08),true);
     }
 }

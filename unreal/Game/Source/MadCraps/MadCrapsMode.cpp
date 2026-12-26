@@ -236,8 +236,8 @@ void AMadCrapsHUD::Tick(float Dt)
         PC->bShowMouseCursor=true;
         HasInput=true;
     }
-    static bool DieShot=false, HouseShot=false, PeopleShot=false;
-    if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); }
+    static bool DieShot=false, HouseShot=false, PeopleShot=false, TableShot=false;
+    if(FilmClock==0){ Preview=FParse::Param(FCommandLine::Get(),TEXT("PitReview")); DieShot=FParse::Param(FCommandLine::Get(),TEXT("DieReview")); HouseShot=FParse::Param(FCommandLine::Get(),TEXT("HouseReview")); PeopleShot=FParse::Param(FCommandLine::Get(),TEXT("PeopleReview")); TableShot=FParse::Param(FCommandLine::Get(),TEXT("TableReview")); }
     const float Step=FMath::Min(.06f,Dt);
     FilmClock+=Step;
     {   // Blackjack (J): owns input, camera and sound while seated, so the pit waits.
@@ -499,12 +499,17 @@ void AMadCrapsHUD::Tick(float Dt)
         auto* Cam=Mode->TableCamera.Get();
         int32 VX=0,VY=0; PC->GetViewportSize(VX,VY);
         float Fov=float(Felt::Lens(VY>0?double(VX)/VY:16./9.));
-        FVector Goal(0,-57,286); FRotator Aim(-78.73,90,0);
+        FVector Goal(0,0,310); FRotator Aim(-90,90,0);
         const bool Flight=Wide && (Elapsed>=0 || Landing>0);
         const bool SeatTest=FParse::Param(FCommandLine::Get(),TEXT("SeatReview"));
         if(FloorTest && FilmClock<7){Goal=FVector(0,55,176);Aim=(FVector(0,242,2)-Goal).Rotation();Fov=98;}
         else if(SeatTest){Wide=true;Zoom=FilmClock>8?56.f:0.f;Rail=FilmClock>8?90.f:0.f;}
-        if(FloorTest && FilmClock<7){}else if(SalonReview && FilmClock>16.1){
+        if(TableShot){
+            CleanView=true;
+            if(FilmClock<2.6f){Goal=FVector(0,-490,250);Aim=(FVector(0,0,8)-Goal).Rotation();Fov=68.f;}
+            else if(FilmClock<4.5f){Goal=FVector(78,-10,250);Aim=(FVector(96,8,0)-Goal).Rotation();Fov=58.f;}
+            else{Goal=FVector(70,-210,130);Aim=(FVector(120,4,6)-Goal).Rotation();Fov=64.f;}
+        }else if(FloorTest && FilmClock<7){}else if(SalonReview && FilmClock>16.1){
             AtSlots=-1; CleanView=true;
             if(Crossed(16.1f)){
                 S.PlaceBet(ECrapsBetZone::Field,500);Pit::Stack(S,PreferredSpots);
@@ -577,9 +582,9 @@ void AMadCrapsHUD::Tick(float Dt)
             const float t=FMath::Clamp(FilmClock/4.5f,0.f,1.f);
             const float Intro=1-t*t*(3-2*t);
             const float X=Rail+Intro*112.f+4.f*FMath::Sin(FilmClock*.32f);
-            Goal=FVector(X,-268-55*Intro,151-45*Intro+1.1f*FMath::Sin(FilmClock*.71f));
+            Goal=FVector(X,-229-94*Intro,230-124*Intro+1.1f*FMath::Sin(FilmClock*.71f));
             Aim=(FVector(X*.12,0,16+63*Intro)-Goal).Rotation(); Aim.Pitch+=Tilt;
-            Fov=84.f+Intro*2-Zoom;
+            Fov=78.f+Intro*8-Zoom;
             const double Close=FMath::SmoothStep(15.,54.,double(Zoom));
             Goal=FMath::Lerp(Goal,FVector(Rail,-65,185),Close);
             const FVector FocusBet(Rail,52,1);
@@ -602,7 +607,15 @@ void AMadCrapsHUD::Tick(float Dt)
             FQuat::Slerp(Cam->GetActorQuat(),Aim.Quaternion(),Alpha));
         auto* Optics=Cam->GetCameraComponent();
         Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Fov,Alpha));
-        if(DieShot||HouseShot||PeopleShot){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
+        if(DieShot||HouseShot||PeopleShot||TableShot){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
+    }
+    if(TableShot){
+        if(Crossed(.5f)){S.PlaceBet(ECrapsBetZone::PassLine,25);S.PlaceBet(ECrapsBetZone::Field,10);Pit::Stack(S,PreferredSpots);}
+        if(Crossed(1.5f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("TableWide.png"),true,false);
+        if(Crossed(3.3f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("TableEnd.png"),true,false);
+        if(Crossed(4.6f)){Pit::PlanThrow(S.TableActor,Paths);Elapsed=0;A=6;B=5;}
+        if(Crossed(6.4f)) FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("TableThrow.png"),true,false);
+        if(FilmClock>7.2f) FPlatformMisc::RequestExit(false);
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("SeatReview"))){
         auto ShotAt=[&](float T,const TCHAR* Name){if(FilmClock>=T&&FilmClock-Step<T)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,true,false);};
