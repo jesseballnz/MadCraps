@@ -15,6 +15,7 @@
 #include "House.h"
 #include "BarTV.h"
 #include "SportsBar.h"
+#include "Golf.h"
 #include "WalkFloor.h"
 #include "Blackjack.h"
 #include "RaceFeed.h"
@@ -427,7 +428,7 @@ void AMadCrapsHUD::Tick(float Dt)
         }
     };
     const bool WasWalking=Walking;
-    if(!Walking && Elapsed<0 && Landing<=0 && !House::Seated() && AtSlots<0 && !SportsBar::Darts() &&
+    if(!Walking && Elapsed<0 && Landing<=0 && !House::Seated() && AtSlots<0 && !SportsBar::Darts() && !Golf::Active() &&
         (Press(EKeys::Tab)||Press(EKeys::W)||(WalkTest&&Crossed(2)))) WalkMode(true);
     if(Walking){
         auto Key=[&](FKey K){return double(PC->IsInputKeyDown(K));};
@@ -466,7 +467,7 @@ void AMadCrapsHUD::Tick(float Dt)
         }
     }
     if(!Walking&&!WasWalking){
-    if(Elapsed<0 && Press(EKeys::G)){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; }
+    if(Elapsed<0 && Press(EKeys::G) && !SportsBar::Inside()){ Venue=(Venue+1)%4; Pit::Room(S.TableActor,Venue); Wide=true; }
     if(Elapsed<0 && Press(EKeys::V)) { Wide=!Wide; Hover=-1; }
     if(Elapsed<0 && !House::Seated() && AtSlots<0){
         if(Press(EKeys::Z)){Wide=true;Zoom=56;Rail=90;Tilt=0;}
@@ -517,6 +518,8 @@ void AMadCrapsHUD::Tick(float Dt)
             const double Centers[]={101,-88,101,290};
             Goal=FVector(Shot==0?212.:Shot==2?460.:410.,Centers[Shot]-1500,Shot==0?89.:132.);
             Aim=(FVector(685,Centers[Shot]-1500,132)-Goal).Rotation(); Fov=Shot==0?74.f:Shot==2?65.f:56.f;
+        }else if(Golf::Camera(Goal,Aim,Fov)){
+            CleanView=false;
         }else if(SportsBar::Inside()){
             CleanView=false; Goal=SportsBar::Eye(); Aim=(SportsBar::Aim()-Goal).Rotation(); Fov=SportsBar::Replaying()?34.f:SportsBar::Darts()?26.f:SportsBar::Tank()?58.f:78.f;
         }else if(HouseShot){
@@ -591,7 +594,7 @@ void AMadCrapsHUD::Tick(float Dt)
             FQuat::Slerp(Cam->GetActorQuat(),Aim.Quaternion(),Alpha));
         auto* Optics=Cam->GetCameraComponent();
         Optics->SetFieldOfView(FMath::Lerp(Optics->FieldOfView,Fov,Alpha));
-        if(DieShot||HouseShot||PeopleShot){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
+        if(DieShot||HouseShot||PeopleShot||Golf::Snap()){ Cam->SetActorLocationAndRotation(Goal,Aim); Optics->SetFieldOfView(Fov); }
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("SeatReview"))){
         auto ShotAt=[&](float T,const TCHAR* Name){if(FilmClock>=T&&FilmClock-Step<T)FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/Name,true,false);};
@@ -669,6 +672,22 @@ void AMadCrapsHUD::Tick(float Dt)
         House::ClearPick(S.PlayerBalance);ResultTime=0;
     }
     if(SportsBar::Inside()){
+        if(Golf::Active()){
+            Golf::AimHold(float(PC->IsInputKeyDown(EKeys::Right))-float(PC->IsInputKeyDown(EKeys::Left)),Step);
+            if(Press(EKeys::Up)) Golf::Club(-1);
+            if(Press(EKeys::Down)) Golf::Club(1);
+            if(Press(EKeys::Q)) Golf::Brand(-1);
+            if(Press(EKeys::E)) Golf::Brand(1);
+            if(Press(EKeys::One)) Golf::Ball(0);
+            if(Press(EKeys::Two)) Golf::Ball(1);
+            if(Press(EKeys::Three)) Golf::Ball(2);
+            if(Press(EKeys::Four)) Golf::Ball(3);
+            if(Press(EKeys::C)) Golf::ToggleView();
+            if(Press(EKeys::SpaceBar)||Press(EKeys::LeftMouseButton)) Golf::Swing();
+            if(Press(EKeys::Escape)||Press(EKeys::G)) Golf::Leave();
+            return;
+        }
+        if(Press(EKeys::G)&&!SportsBar::Darts()){ Golf::Enter(); return; }
         if(Press(EKeys::B)||(Press(EKeys::Escape)&&!SportsBar::Darts())) SportsBar::Leave();
         else if(Press(EKeys::Escape)) SportsBar::DartsToggle();
         else if(Press(EKeys::D)) SportsBar::DartsToggle();
@@ -992,6 +1011,7 @@ void AMadCrapsHUD::DrawHUD()
                 Label(Nav,W*.5,H-17*K,1.0f,FLinearColor(.96,.89,.73,.9f));
             }
         }
+        if(Golf::Active()){ Golf::Draw(this,Canvas); return; }
         if(SportsBar::Inside() && SportsBar::Darts()){
             const auto& Match=SportsBar::Scores();
             for(int i=0;i<2;i++){

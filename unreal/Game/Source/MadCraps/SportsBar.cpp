@@ -1,4 +1,5 @@
 #include "SportsBar.h"
+#include "Golf.h"
 #include "MatchDart.h"
 #include "BarTV.h"
 #include "AppScreen.h"
@@ -429,10 +430,11 @@ void Build(AActor* Root){
     Light({400,300,250},FLinearColor(1,.74,.5),1600,560);
     Light({-500,160,160},FLinearColor(1,.8,.6),1600,420);   // over the counter, so the walnut reads
     BuildDarts(Emissive,Walnut);
+    Golf::Build(Root);
 }
 bool Inside(){ return bInside; }
-void Toggle(){ if(Marker.IsValid()) Marker->SetVisibility(false); bDarts=false; bInside=!bInside; if(bInside){ Yaw=17; Pitch=6; } }
-void Leave(){ if(Marker.IsValid()) Marker->SetVisibility(false); bInside=false; bDarts=false; }
+void Toggle(){ if(Marker.IsValid()) Marker->SetVisibility(false); bDarts=false; bInside=!bInside; if(bInside){ Yaw=17; Pitch=6; } else Golf::Leave(); }
+void Leave(){ if(Marker.IsValid()) Marker->SetVisibility(false); bInside=false; bDarts=false; Golf::Leave(); }
 bool Darts(){ return bDarts; }
 void DartsToggle(){ bDarts=!bDarts; if(bDarts && Msg.IsEmpty()) StartDarts(false); if(Marker.IsValid()) Marker->SetVisibility(bDarts); Refresh(); }
 static FVector Hit;
@@ -487,9 +489,10 @@ void Channel(){
     if(FullLabel.IsValid()) FullLabel->SetText(FText::FromString(BigMode==0?TEXT("BETMAN TV"):BigMode==3?TEXT("TS2"):TEXT("TS1")));
     BarTV::Hear(BigMode==0?0:BigMode==3?2:1);
 }
-FString Hint(){ if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
+FString Hint(){ if(Golf::Active()) return Golf::Hint(); if(bDarts) return TEXT("1  new vs Rico    /    2  new local match    /    Time the moving dot    /    Click or Space  throw    /    D  bar    /    301 straight out"); return TEXT("W  walk   /   B  leave bar   /   Arrows  look   /   D  darts   /   G  golf bay   /   F  fish tank   /   T  big screen: BETMAN TV, split, TS1, TS2   /   N  next race   /   M  sound   /   F1  hide"); }
 void Tick(float Dt){
     if(!bBuilt) return;
+    Golf::Tick(Dt);
     Clock+=Dt; BoardClock+=Dt;
     if(Inside()) Reef::Tick(Dt); else bTank=false;
     for(int i=Late.Num()-1;i>=0;i--){ Late[i].T-=Dt; if(Late[i].T<=0){ Cues.Add(Late[i].Clip); Late.RemoveAt(i); } }
